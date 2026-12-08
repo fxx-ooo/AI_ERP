@@ -1,0 +1,358 @@
+sys_audit_log	id	bigint unsigned	NO	~NULL~	主键ID
+sys_audit_log	user_id	bigint unsigned	YES	~NULL~	操作用户ID → sys_user.id（未登录事件为 NULL）
+sys_audit_log	username	varchar(64)	YES	~NULL~	操作账号快照
+sys_audit_log	session_id	bigint unsigned	YES	~NULL~	会话ID → sys_login_session.id
+sys_audit_log	event_type	varchar(32)	NO	~NULL~	事件类型：login/logout/login_fail/pwd_change/account_lock/account_unlock/query/write/approval/reversal/kb_manage/perm_change/deny
+sys_audit_log	action	varchar(128)	NO	~NULL~	操作描述
+sys_audit_log	tool_name	varchar(64)	YES	~NULL~	涉及工具名（工具调用事件）
+sys_audit_log	target_type	varchar(32)	YES	~NULL~	目标类型：erp_bill/kb_doc/role/user/config
+sys_audit_log	target_id	varchar(64)	YES	~NULL~	目标标识（单据号/文档ID等）
+sys_audit_log	request_summary	varchar(1000)	YES	~NULL~	请求摘要（用户问句/参数，敏感字段脱敏）
+sys_audit_log	result	varchar(16)	NO	success	结果：success / fail / denied
+sys_audit_log	deny_reason	varchar(255)	YES	~NULL~	拒绝原因：越权尝试、参数校验失败等（T-27 仅留痕）
+sys_audit_log	perm_layer	varchar(8)	YES	~NULL~	拦截发生的兜底层：L1/L2/L3/L4/L5（R-07）
+sys_audit_log	response_ms	int	YES	~NULL~	响应耗时（毫秒）
+sys_audit_log	client_ip	varchar(64)	YES	~NULL~	客户端IP
+sys_audit_log	trace_id	varchar(64)	YES	~NULL~	链路追踪ID
+sys_audit_log	event_time	datetime	NO	CURRENT_TIMESTAMP	事件时间
+sys_audit_log	remark	varchar(500)	YES	~NULL~	备注
+sys_audit_log	creator	varchar(32)	YES	~NULL~	创建人
+sys_audit_log	auditor	varchar(32)	YES	~NULL~	记录操作人
+sys_audit_log	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间（清理策略：保留 1 年，T-17）
+sys_audit_log	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_audit_log	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_idempotency_key	id	bigint unsigned	NO	~NULL~	主键ID
+sys_idempotency_key	idem_key	varchar(64)	NO	~NULL~	幂等键（唯一），由客户端/服务端按 用户+工具+参数hash 生成
+sys_idempotency_key	req_id	bigint unsigned	YES	~NULL~	关联申请单ID → sys_write_request.id
+sys_idempotency_key	user_id	bigint unsigned	NO	~NULL~	用户ID → sys_user.id
+sys_idempotency_key	tool_name	varchar(64)	NO	~NULL~	工具名
+sys_idempotency_key	payload_hash	varchar(64)	NO	~NULL~	参数 hash（同键不同参数应拒绝）
+sys_idempotency_key	result_ref	varchar(64)	YES	~NULL~	首次执行结果引用（重复请求直接返回该结果）
+sys_idempotency_key	status	varchar(16)	NO	in_progress	状态：in_progress处理中 / done已完成 / failed失败
+sys_idempotency_key	expire_at	datetime	NO	~NULL~	过期时间（超过后键可复用）
+sys_idempotency_key	remark	varchar(255)	YES	~NULL~	备注
+sys_idempotency_key	creator	varchar(32)	YES	~NULL~	创建人
+sys_idempotency_key	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_idempotency_key	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_idempotency_key	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_idempotency_key	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_kb_chunk	id	bigint unsigned	NO	~NULL~	主键ID
+sys_kb_chunk	chunk_id	varchar(64)	NO	~NULL~	切片ID（对齐 Milvus chunk_id，R-28 缓存 key 用）
+sys_kb_chunk	doc_id	varchar(64)	NO	~NULL~	文档业务ID → sys_kb_document.doc_id
+sys_kb_chunk	version	varchar(32)	NO	~NULL~	文档版本 → sys_kb_document_version.version
+sys_kb_chunk	domain	varchar(32)	NO	~NULL~	业务域（冗余，便于按域检索过滤）
+sys_kb_chunk	chapter	varchar(255)	YES	~NULL~	所属章节（语义切片依据）
+sys_kb_chunk	seq_no	int	NO	~NULL~	切片序号
+sys_kb_chunk	content	text	YES	~NULL~	切片文本
+sys_kb_chunk	content_hash	varchar(64)	NO	~NULL~	切片内容 hash（增量摄取去重，R-27；是否纳入 chunk_id 生成规则见详设 T-39）
+sys_kb_chunk	token_count	int	YES	~NULL~	token 数（切片参数 500/100 实测记录）
+sys_kb_chunk	source_url	varchar(500)	YES	~NULL~	来源URL（溯源 FR-04）
+sys_kb_chunk	index_a_status	varchar(16)	NO	pending	索引A(云主)状态：pending/indexed/failed
+sys_kb_chunk	index_b_status	varchar(16)	NO	pending	索引B(本地备)状态：pending/indexed/failed（异步补写）
+sys_kb_chunk	index_a_at	datetime	YES	~NULL~	索引A入库时间
+sys_kb_chunk	index_b_at	datetime	YES	~NULL~	索引B入库时间（水位追平依据）
+sys_kb_chunk	status	tinyint	NO	1	状态：1有效 0失效（文档更新后旧切片置0）
+sys_kb_chunk	remark	varchar(255)	YES	~NULL~	备注
+sys_kb_chunk	creator	varchar(32)	YES	~NULL~	创建人
+sys_kb_chunk	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_kb_chunk	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_kb_chunk	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_kb_chunk	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_kb_document	id	bigint unsigned	NO	~NULL~	主键ID
+sys_kb_document	doc_id	varchar(64)	NO	~NULL~	文档业务ID（唯一）
+sys_kb_document	title	varchar(255)	NO	~NULL~	文档标题
+sys_kb_document	domain	varchar(32)	NO	~NULL~	业务域：supply_chain/production/tech_doc/finance/hr（R-08 域级隔离）
+sys_kb_document	doc_type	varchar(32)	YES	~NULL~	文档类型：制度/流程/口径/术语/产品手册/操作手册
+sys_kb_document	file_name	varchar(255)	YES	~NULL~	原始文件名
+sys_kb_document	file_path	varchar(500)	YES	~NULL~	原始文件存储路径
+sys_kb_document	file_size	bigint	YES	~NULL~	文件大小（字节）
+sys_kb_document	source_url	varchar(500)	YES	~NULL~	来源URL（溯源 FR-04）
+sys_kb_document	cur_version	varchar(32)	NO	V1.0	当前版本号 → sys_kb_document_version.version
+sys_kb_document	chunk_count	int	NO	0	切片数量（成功入库的 chunk 数）
+sys_kb_document	index_status	varchar(16)	NO	pending	索引状态：pending待处理 / indexing处理中 / indexed已入库 / failed失败 / stale待重建
+sys_kb_document	perm_domain	varchar(32)	YES	~NULL~	可见业务域（业务域级权限，R-08；文档级/章节级权限不纳入一期）
+sys_kb_document	status	tinyint	NO	1	状态：1启用 0停用
+sys_kb_document	remark	varchar(500)	YES	~NULL~	备注
+sys_kb_document	creator	varchar(32)	YES	~NULL~	上传人
+sys_kb_document	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_kb_document	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_kb_document	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_kb_document	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_kb_document_version	id	bigint unsigned	NO	~NULL~	主键ID
+sys_kb_document_version	doc_id	varchar(64)	NO	~NULL~	文档业务ID → sys_kb_document.doc_id
+sys_kb_document_version	version	varchar(32)	NO	~NULL~	版本号：V1.0 / V1.1 ...
+sys_kb_document_version	content	longtext	YES	~NULL~	在线编辑后的文档正文（版本对比的数据源）
+sys_kb_document_version	change_summary	varchar(500)	YES	~NULL~	本次变更摘要
+sys_kb_document_version	editor	varchar(32)	YES	~NULL~	编辑人
+sys_kb_document_version	is_current	tinyint	NO	0	是否当前版本：1是 0否
+sys_kb_document_version	index_rebuilt	tinyint	NO	0	该版本是否已重建索引：1是 0否
+sys_kb_document_version	status	tinyint	NO	1	状态：1有效 0作废
+sys_kb_document_version	remark	varchar(255)	YES	~NULL~	备注
+sys_kb_document_version	creator	varchar(32)	YES	~NULL~	创建人
+sys_kb_document_version	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_kb_document_version	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_kb_document_version	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_kb_document_version	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_kb_index_watermark	id	bigint unsigned	NO	~NULL~	主键ID
+sys_kb_index_watermark	domain	varchar(32)	NO	~NULL~	业务域
+sys_kb_index_watermark	index_slot	varchar(2)	NO	~NULL~	索引槽位：A（云主 Embedding）/ B（本地备 Embedding）
+sys_kb_index_watermark	embedding_model	varchar(64)	YES	~NULL~	该槽位对应 Embedding 模型标识
+sys_kb_index_watermark	collection_name	varchar(128)	YES	~NULL~	Milvus collection 名，如 kb_supply_chain_a（R-22 每域×2）
+sys_kb_index_watermark	watermark	varchar(128)	YES	~NULL~	水位标记：最后成功入库的 chunk_id / 时间戳
+sys_kb_index_watermark	last_synced_at	datetime	YES	~NULL~	最近同步时间
+sys_kb_index_watermark	pending_count	int	NO	0	待补写 chunk 数（B 槽位 >0 表示未追平）
+sys_kb_index_watermark	is_active	tinyint	NO	0	是否当前激活槽位：1是 0否；同一 domain 仅允许 1 个 active（应用层保证）
+sys_kb_index_watermark	switch_allowed	tinyint	NO	0	切换门禁：1允许切换（pending_count=0 才置1） 0拒绝切换（R-23 硬约束）
+sys_kb_index_watermark	last_switch_at	datetime	YES	~NULL~	最近切换时间
+sys_kb_index_watermark	status	tinyint	NO	1	状态：1正常 0异常
+sys_kb_index_watermark	remark	varchar(255)	YES	~NULL~	备注
+sys_kb_index_watermark	creator	varchar(32)	YES	~NULL~	创建人
+sys_kb_index_watermark	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_kb_index_watermark	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_kb_index_watermark	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_kb_index_watermark	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_login_session	id	bigint unsigned	NO	~NULL~	主键ID
+sys_login_session	user_id	bigint unsigned	NO	~NULL~	用户ID → sys_user.id
+sys_login_session	jti	varchar(64)	NO	~NULL~	JWT ID（Token 唯一标识）
+sys_login_session	token_version	int	NO	~NULL~	签发时的 token_version 快照；与 sys_user.token_version 不一致即判失效（R-32/T-10）
+sys_login_session	login_at	datetime	NO	~NULL~	登录时间
+sys_login_session	expire_at	datetime	NO	~NULL~	过期时间 = login_at + 8 小时（T-11）
+sys_login_session	logout_at	datetime	YES	~NULL~	登出时间（T-10 登出失效）
+sys_login_session	login_ip	varchar(64)	YES	~NULL~	登录IP
+sys_login_session	user_agent	varchar(255)	YES	~NULL~	客户端UA
+sys_login_session	end_reason	varchar(16)	YES	~NULL~	终止原因：logout登出 / timeout超时 / pwd_change改密 / force强制 / lock锁定
+sys_login_session	status	tinyint	NO	1	状态：1有效 0已终止
+sys_login_session	remark	varchar(255)	YES	~NULL~	备注
+sys_login_session	creator	varchar(32)	YES	~NULL~	创建人
+sys_login_session	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_login_session	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_login_session	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_login_session	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_permission	id	bigint unsigned	NO	~NULL~	主键ID
+sys_permission	perm_code	varchar(64)	NO	~NULL~	权限点编码（唯一），如 tool.query_inventory
+sys_permission	perm_name	varchar(128)	NO	~NULL~	权限点名称
+sys_permission	tool_name	varchar(64)	YES	~NULL~	关联工具名 sys_tool_registry.tool_name
+sys_permission	domain	varchar(32)	YES	~NULL~	业务域：supply_chain/production/sale/finance/hr/tech_doc
+sys_permission	perm_type	varchar(16)	NO	tool	类型：tool工具 / menu菜单 / api接口
+sys_permission	is_write	tinyint	NO	0	是否写操作权限：1是 0否（FR-16 写工具）
+sys_permission	remark	varchar(255)	YES	~NULL~	备注
+sys_permission	creator	varchar(32)	YES	~NULL~	创建人
+sys_permission	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_permission	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_permission	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_permission	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_post	id	bigint unsigned	NO	~NULL~	主键ID
+sys_post	post_code	varchar(32)	NO	~NULL~	岗位编码（唯一）
+sys_post	post_name	varchar(64)	NO	~NULL~	岗位名称
+sys_post	dept_code	varchar(32)	YES	~NULL~	默认所属部门编码
+sys_post	role_code	varchar(32)	YES	~NULL~	默认预置角色编码 sys_role.role_code（T-06）
+sys_post	post_level	varchar(32)	YES	~NULL~	岗位等级
+sys_post	status	tinyint	NO	1	状态：1启用 0停用
+sys_post	remark	varchar(255)	YES	~NULL~	备注
+sys_post	creator	varchar(32)	YES	~NULL~	创建人
+sys_post	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_post	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_post	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_post	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_post_tool	id	bigint unsigned	NO	~NULL~	主键ID
+sys_post_tool	post_code	varchar(32)	NO	~NULL~	岗位编码 → sys_post.post_code
+sys_post_tool	tool_id	bigint unsigned	NO	~NULL~	工具ID → sys_tool_registry.id
+sys_post_tool	is_default	tinyint	NO	1	是否预置默认映射：1是 0后台手工调整（T-33）
+sys_post_tool	status	tinyint	NO	1	状态：1启用 0停用
+sys_post_tool	remark	varchar(255)	YES	~NULL~	备注
+sys_post_tool	creator	varchar(32)	YES	~NULL~	创建人
+sys_post_tool	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_post_tool	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_post_tool	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_post_tool	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_role	id	bigint unsigned	NO	~NULL~	主键ID
+sys_role	role_code	varchar(32)	NO	~NULL~	角色编码（唯一）
+sys_role	role_name	varchar(64)	NO	~NULL~	角色名称
+sys_role	post_code	varchar(32)	YES	~NULL~	关联岗位编码；按岗位预置角色时回填（T-06）
+sys_role	is_builtin	tinyint	NO	0	是否预置角色：1预置（不可删） 0自定义（T-14）
+sys_role	data_scope_level	varchar(16)	NO	本人	组织层级辅助范围：全部/本部门/本部门及下级/本人（R-13 降级为辅助，主过滤以三维为准）
+sys_role	status	tinyint	NO	1	状态：1启用 0停用
+sys_role	remark	varchar(255)	YES	~NULL~	备注
+sys_role	creator	varchar(32)	YES	~NULL~	创建人
+sys_role	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_role	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_role	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_role	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_role_permission	id	bigint unsigned	NO	~NULL~	主键ID
+sys_role_permission	role_id	bigint unsigned	NO	~NULL~	角色ID → sys_role.id
+sys_role_permission	permission_id	bigint unsigned	NO	~NULL~	权限点ID → sys_permission.id
+sys_role_permission	creator	varchar(32)	YES	~NULL~	创建人（授权操作人）
+sys_role_permission	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_role_permission	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_role_permission	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_role_permission	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_runtime_config	id	bigint unsigned	NO	~NULL~	主键ID
+sys_runtime_config	cfg_key	varchar(64)	NO	~NULL~	配置键（唯一）
+sys_runtime_config	cfg_value	varchar(1000)	NO	~NULL~	配置值
+sys_runtime_config	cfg_group	varchar(32)	NO	~NULL~	配置组：llm/embedding/vector/cache/auth/jump/misc
+sys_runtime_config	value_type	varchar(16)	NO	string	值类型：string/int/bool/json
+sys_runtime_config	description	varchar(500)	YES	~NULL~	配置说明
+sys_runtime_config	is_secret	tinyint	NO	0	是否敏感：1是（值走环境变量，本表只存引用键，不存明文） 0否
+sys_runtime_config	updated_by	varchar(32)	YES	~NULL~	最后修改人
+sys_runtime_config	remark	varchar(255)	YES	~NULL~	备注
+sys_runtime_config	creator	varchar(32)	YES	~NULL~	创建人
+sys_runtime_config	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_runtime_config	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_runtime_config	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_runtime_config	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_sensitive_word	id	bigint unsigned	NO	~NULL~	主键ID
+sys_sensitive_word	word	varchar(128)	NO	~NULL~	敏感词
+sys_sensitive_word	category	varchar(32)	YES	~NULL~	分类：政治/暴恐/色情/违规/自定义
+sys_sensitive_word	match_type	varchar(16)	NO	contains	匹配方式：contains包含 / exact精确 / regex正则
+sys_sensitive_word	action	varchar(16)	NO	refuse	命中动作：refuse礼貌拒答 / replace替换 / log仅记录
+sys_sensitive_word	enabled	tinyint	NO	1	是否启用：1是 0否
+sys_sensitive_word	remark	varchar(255)	YES	~NULL~	备注
+sys_sensitive_word	creator	varchar(32)	YES	~NULL~	创建人
+sys_sensitive_word	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_sensitive_word	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_sensitive_word	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_sensitive_word	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_tool_registry	id	bigint unsigned	NO	~NULL~	主键ID
+sys_tool_registry	tool_name	varchar(64)	NO	~NULL~	工具名（唯一），如 query_inventory / do_po_create
+sys_tool_registry	tool_name_cn	varchar(128)	NO	~NULL~	工具中文名
+sys_tool_registry	domain	varchar(32)	NO	~NULL~	业务域：purchase/inventory/production/sale/finance/hr/platform
+sys_tool_registry	tool_category	varchar(16)	NO	read	类别：read只读 / write写操作（FR-16）
+sys_tool_registry	perm_code	varchar(64)	YES	~NULL~	所需权限点编码 → sys_permission.perm_code
+sys_tool_registry	description	text	YES	~NULL~	功能描述（供 LLM 意图路由读取）
+sys_tool_registry	param_schema	json	YES	~NULL~	参数 Schema（Pydantic JSON Schema），含 required / enum / default
+sys_tool_registry	erp_api	varchar(255)	YES	~NULL~	ERP 适配器端点；一期为本地测试库查询标识，后期切开放 API（D-03）
+sys_tool_registry	jump_template	varchar(255)	YES	~NULL~	单据跳转模板；一期为前端 mock 路由（T-02）
+sys_tool_registry	require_confirm	tinyint	NO	0	是否需预览-确认两段式：写操作=1（FR-17）
+sys_tool_registry	require_approval	tinyint	NO	0	是否需审批：写操作=1（T-29）
+sys_tool_registry	allow_reversal	tinyint	NO	0	是否允许自助撤销：写操作=1（T-31）
+sys_tool_registry	phase	varchar(8)	NO	P1	落地分期：P1一期 / P2二期 / P3三期（按目录排期）
+sys_tool_registry	status	tinyint	NO	1	状态：1启用 0停用
+sys_tool_registry	remark	varchar(255)	YES	~NULL~	备注
+sys_tool_registry	creator	varchar(32)	YES	~NULL~	创建人
+sys_tool_registry	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_tool_registry	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_tool_registry	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_tool_registry	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_user	id	bigint unsigned	NO	~NULL~	主键ID
+sys_user	username	varchar(64)	NO	~NULL~	登录账号（唯一）
+sys_user	pwd_hash	varchar(255)	NO	~NULL~	密码散列（bcrypt/argon2；明文密码绝不入库）
+sys_user	real_name	varchar(64)	YES	~NULL~	姓名
+sys_user	emp_code	varchar(32)	YES	~NULL~	关联 ERP 人员编码 erp_employee.emp_code（三维权限业务员维度来源）
+sys_user	dept_code	varchar(32)	YES	~NULL~	所属部门编码（三维权限组织维度来源）
+sys_user	post_code	varchar(32)	YES	~NULL~	岗位编码 sys_post.post_code
+sys_user	phone	varchar(32)	YES	~NULL~	联系电话
+sys_user	email	varchar(128)	YES	~NULL~	邮箱
+sys_user	token_version	int	NO	1	JWT 版本号：改密/重置时 +1，旧 Token 校验失败即失效（R-32/T-10）
+sys_user	fail_count	int	NO	0	连续登录失败次数（T-09）
+sys_user	lock_until	datetime	YES	~NULL~	锁定截止时间；5 次失败锁 15 分钟（T-09）
+sys_user	pwd_updated_at	datetime	YES	~NULL~	最近改密时间
+sys_user	must_change_pwd	tinyint	NO	0	是否强制下次登录改密：1是 0否（管理员重置后=1，T-12）
+sys_user	last_login_at	datetime	YES	~NULL~	最近登录时间
+sys_user	last_login_ip	varchar(64)	YES	~NULL~	最近登录IP
+sys_user	status	tinyint	NO	1	状态：1正常 2锁定 0停用（T-13 管理员可解锁）
+sys_user	remark	varchar(255)	YES	~NULL~	备注
+sys_user	creator	varchar(32)	YES	~NULL~	创建人
+sys_user	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_user	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_user	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_user	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_user_data_scope	id	bigint unsigned	NO	~NULL~	主键ID
+sys_user_data_scope	user_id	bigint unsigned	NO	~NULL~	用户ID → sys_user.id
+sys_user_data_scope	business_type	varchar(32)	NO	all	业务类型：all/purchase/sale/workorder/stock/finance/hr；all=全局默认范围
+sys_user_data_scope	scope_dept_code	varchar(32)	YES	~NULL~	组织维度：可见部门编码，值来自 erp_department.dept_code
+sys_user_data_scope	scope_wh_code	varchar(32)	YES	~NULL~	仓库维度：可见仓库编码，值来自 erp_warehouse.warehouse_code
+sys_user_data_scope	scope_emp_code	varchar(32)	YES	~NULL~	业务员维度：可见人员编码，值来自 erp_employee.emp_code
+sys_user_data_scope	scope_values	json	YES	~NULL~	多维取值数组（同一维度多值场景，如可见多个仓库）；与上面三列互补
+sys_user_data_scope	combine_rule	varchar(16)	NO	intersect	组合规则：intersect取交集（T-23 定案）/ union取并集（预留不启用）
+sys_user_data_scope	source	varchar(16)	NO	seed	来源：seed种子预置 / admin后台配置（T-25 两者并存）
+sys_user_data_scope	status	tinyint	NO	1	状态：1生效 0失效
+sys_user_data_scope	remark	varchar(255)	YES	~NULL~	备注
+sys_user_data_scope	creator	varchar(32)	YES	~NULL~	创建人/配置人
+sys_user_data_scope	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_user_data_scope	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_user_data_scope	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_user_data_scope	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_user_feedback	id	bigint unsigned	NO	~NULL~	主键ID
+sys_user_feedback	message_id	varchar(64)	NO	~NULL~	对话消息ID（关联会话上下文）
+sys_user_feedback	user_id	bigint unsigned	NO	~NULL~	用户ID → sys_user.id
+sys_user_feedback	question	varchar(1000)	YES	~NULL~	用户问句
+sys_user_feedback	answer_summary	varchar(1000)	YES	~NULL~	回答摘要
+sys_user_feedback	is_correct	tinyint	YES	~NULL~	正误标记：1正确 0错误 NULL未标记
+sys_user_feedback	comment	varchar(500)	YES	~NULL~	用户补充说明
+sys_user_feedback	handled	tinyint	NO	0	是否已处理：1是 0否
+sys_user_feedback	handle_remark	varchar(500)	YES	~NULL~	处理备注
+sys_user_feedback	remark	varchar(255)	YES	~NULL~	备注
+sys_user_feedback	creator	varchar(32)	YES	~NULL~	创建人
+sys_user_feedback	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_user_feedback	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_user_feedback	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_user_feedback	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_user_role	id	bigint unsigned	NO	~NULL~	主键ID
+sys_user_role	user_id	bigint unsigned	NO	~NULL~	用户ID → sys_user.id
+sys_user_role	role_id	bigint unsigned	NO	~NULL~	角色ID → sys_role.id
+sys_user_role	creator	varchar(32)	YES	~NULL~	创建人（授权操作人）
+sys_user_role	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_user_role	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_user_role	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_user_role	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_write_approval	id	bigint unsigned	NO	~NULL~	主键ID
+sys_write_approval	req_id	bigint unsigned	NO	~NULL~	申请单ID → sys_write_request.id
+sys_write_approval	req_no	varchar(32)	NO	~NULL~	申请单号（冗余便于查询）
+sys_write_approval	approver_id	bigint unsigned	NO	~NULL~	审批人用户ID → sys_user.id；一期自批时 = 提交人（T-29）
+sys_write_approval	approver_role	varchar(64)	YES	~NULL~	审批人角色快照（后期上级审批规则依据）
+sys_write_approval	approval_mode	varchar(16)	NO	self	审批模式：self一期自批 / superior上级审批 / erp ERP审批流（预留）
+sys_write_approval	result	varchar(16)	NO	~NULL~	结果：approved通过 / rejected驳回
+sys_write_approval	opinion	varchar(500)	YES	~NULL~	审批意见
+sys_write_approval	approved_at	datetime	NO	CURRENT_TIMESTAMP	审批时间
+sys_write_approval	erp_approval_ref	varchar(128)	YES	~NULL~	ERP 原生审批流实例ID（后期对接真实 ERP 时回填）
+sys_write_approval	erp_callback_status	varchar(16)	YES	~NULL~	ERP 回调状态：pending/success/fail（预留字段，一期不用）
+sys_write_approval	remark	varchar(255)	YES	~NULL~	备注
+sys_write_approval	creator	varchar(32)	YES	~NULL~	创建人
+sys_write_approval	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_write_approval	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_write_approval	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_write_approval	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_write_request	id	bigint unsigned	NO	~NULL~	主键ID
+sys_write_request	req_no	varchar(32)	NO	~NULL~	申请单号（唯一）
+sys_write_request	user_id	bigint unsigned	NO	~NULL~	提交用户ID → sys_user.id
+sys_write_request	tool_name	varchar(64)	NO	~NULL~	写工具名 → sys_tool_registry.tool_name
+sys_write_request	domain	varchar(32)	NO	~NULL~	业务域
+sys_write_request	payload	json	NO	~NULL~	结构化业务参数（LLM 只提取纯业务条件，不含任何权限参数，R-07）
+sys_write_request	preview	json	YES	~NULL~	预览结果（执行前的数据快照，供用户确认）
+sys_write_request	preview_hash	varchar(64)	YES	~NULL~	预览内容 hash（确认时校验数据未变，防陈旧预览误操作）
+sys_write_request	status	varchar(20)	NO	preview	状态：preview待确认 / confirmed已确认 / pending_approval待审批 / approved已批准 / executing执行中 / executed已执行 / rejected已驳回 / expired确认超时作废 / reversed已撤销 / failed执行失败
+sys_write_request	confirm_at	datetime	YES	~NULL~	用户确认时间
+sys_write_request	confirm_expire_at	datetime	YES	~NULL~	确认有效期截止 = 预览时间 + 10 分钟（T-32）；超时作废
+sys_write_request	approved_at	datetime	YES	~NULL~	审批通过时间
+sys_write_request	executed_at	datetime	YES	~NULL~	实际执行时间
+sys_write_request	reversed_at	datetime	YES	~NULL~	撤销时间
+sys_write_request	erp_bill_no	varchar(64)	YES	~NULL~	执行后生成的 ERP 单据号（关联网上业务库）
+sys_write_request	exec_result	json	YES	~NULL~	执行结果（成功/失败详情）
+sys_write_request	fail_reason	varchar(500)	YES	~NULL~	失败原因
+sys_write_request	idem_key	varchar(64)	NO	~NULL~	幂等键 → sys_idempotency_key.idem_key（一请求一键）
+sys_write_request	tx_id	varchar(64)	YES	~NULL~	事务/链路ID
+sys_write_request	retry_count	int	NO	0	重试次数
+sys_write_request	perm_snapshot	json	YES	~NULL~	提交时功能权限+三维数据权限快照（仅审计留痕，L2 判定以服务端实时读取为准）
+sys_write_request	remark	varchar(500)	YES	~NULL~	备注
+sys_write_request	creator	varchar(32)	YES	~NULL~	提交人
+sys_write_request	auditor	varchar(32)	YES	~NULL~	审批/执行操作人
+sys_write_request	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_write_request	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_write_request	is_deleted	tinyint	NO	0	逻辑删除：0否 1是
+sys_write_reversal	id	bigint unsigned	NO	~NULL~	主键ID
+sys_write_reversal	req_id	bigint unsigned	NO	~NULL~	原申请单ID → sys_write_request.id
+sys_write_reversal	req_no	varchar(32)	NO	~NULL~	原申请单号
+sys_write_reversal	reversal_type	varchar(16)	NO	cancel	类型：cancel撤销（未执行）/ reverse冲销（已执行，生成反向单据）
+sys_write_reversal	reason	varchar(500)	YES	~NULL~	撤销/冲销原因
+sys_write_reversal	operator_id	bigint unsigned	NO	~NULL~	操作人ID → sys_user.id；自助撤销时 = 原提交人（T-31）
+sys_write_reversal	original_snapshot	json	YES	~NULL~	原执行结果快照（回退依据）
+sys_write_reversal	reverse_bill_no	varchar(64)	YES	~NULL~	冲销生成的反向单据号（reverse 时必填）
+sys_write_reversal	reversal_status	varchar(16)	NO	pending	状态：pending处理中 / success成功 / failed失败
+sys_write_reversal	fail_reason	varchar(500)	YES	~NULL~	失败原因
+sys_write_reversal	reversed_at	datetime	YES	~NULL~	完成时间
+sys_write_reversal	remark	varchar(255)	YES	~NULL~	备注
+sys_write_reversal	creator	varchar(32)	YES	~NULL~	创建人
+sys_write_reversal	auditor	varchar(32)	YES	~NULL~	最后修改操作人
+sys_write_reversal	created_at	datetime	YES	CURRENT_TIMESTAMP	创建时间
+sys_write_reversal	updated_at	datetime	YES	CURRENT_TIMESTAMP	更新时间
+sys_write_reversal	is_deleted	tinyint	NO	0	逻辑删除：0否 1是

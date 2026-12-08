@@ -1,0 +1,89 @@
+erp_account_balance (19): period!, subject_code!, subject_name!, begin_debit, begin_credit, current_debit, current_credit, end_debit, end_credit, year_debit, year_credit, updated_at, created_at, is_deleted, creator, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_account_subject (17): subject_code!, subject_name!, mnemonic_code, subject_type!, balance_direction, subject_level, parent_subject_code, is_cash, is_auxiliary, auxiliary_type, status, remark, created_at, updated_at, is_deleted, creator, auditor
+
+erp_attendance_record (22): record_no!, emp_code!, emp_name!, dept_code!, attend_month!, work_days, actual_days, late_times, early_leave_times, absent_days, leave_days, overtime_hours, status, creator, remark, created_at, updated_at, is_deleted, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_bom (21): bom_id!, bom_version, product_code!, product_name!, child_material_code!, child_material_name!, child_material_type!, unit!, dosage!, loss_rate, bom_level, parent_bom_id, effective_date!, expire_date, status, creator, remark, created_at, updated_at, is_deleted, auditor
+
+erp_customer (19): customer_code!, customer_name!, customer_type, contact, phone, address, bank_name, bank_account, tax_no, credit_level, credit_limit, payment_days, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_data_permission (10): role_code!, business_type!, permission_dimension!, dimension_value, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_department (12): dept_code!, dept_name!, parent_dept_code, dept_type, dept_head, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_emp_role (7): emp_code!, role_code!, creator, auditor, created_at, updated_at, is_deleted
+
+erp_employee (21): emp_code!, emp_name!, dept_code!, post_code, position, phone, email, login_account!, entry_date, regular_date, leave_date, education, work_years, id_card, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_expense_detail (15): expense_no!, line_no!, expense_item!, amount!, happen_date, place, invoice_count, is_standard, exceed_reason, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_expense_main (22): expense_no!, applicant!, applicant_name!, dept_code!, expense_type!, total_amount!, bill_date!, creator!, create_time, auditor, audit_time, payee, pay_time, bill_status, related_project, remark, is_deleted, created_at, updated_at, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_inventory_ledger (24): ledger_no!, bill_no!, bill_line_no, bill_type!, material_code!, warehouse_code!, batch_no, direction!, qty!, unit_price!, amount!, balance_qty!, balance_price!, balance_amount!, creator!, bookkeeping_time, remark, created_at, updated_at, is_deleted, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_material (24): material_code!, material_name!, spec, unit!, category, material_attr, abc_class, valuation_method, is_batch_manage, is_shelf_life_manage, default_warehouse, safety_stock, min_stock, max_stock, buyer, planner, cost_price, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_material_borrow (23): borrow_no!, borrow_dept!, borrower!, material_code!, material_name!, spec, unit!, borrow_qty!, return_qty, warehouse_code!, borrow_date!, plan_return_date!, actual_return_date, bill_status, creator!, remark, created_at, updated_at, is_deleted, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_material_wh_param (18): material_code!, warehouse_code!, safety_stock, min_stock, max_stock, slow_days, expire_warn_days, is_enable_alert, owner_code, remark, created_at, updated_at, is_deleted, creator, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_mrp_plan (21): plan_no!, plan_date!, material_code!, material_name!, plan_type!, require_qty!, suggest_supplier, require_date!, plan_status, source_type, source_bill_no, converted_qty, creator!, remark, created_at, updated_at, is_deleted, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_outsource_order (24): order_no!, supplier_code!, supplier_name!, product_code!, product_name!, plan_qty!, finish_qty, unit_process_fee, total_fee, plan_send_date, plan_receive_date, actual_send_date, actual_receive_date, bill_status, creator!, source_bill_no, remark, is_deleted, created_at, updated_at, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_outsource_supplier (13): supplier_code!, supplier_name!, cooperate_type, contact, phone, settlement_method, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_payable_ledger (20): ledger_no!, supplier_code!, supplier_name!, related_bill_no!, payable_amount!, paid_amount, balance_amount!, bill_date!, due_date!, age_days, bill_status, remark, created_at, updated_at, is_deleted, creator, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_po_detail (20): order_no!, line_no!, material_code!, material_name!, spec, unit!, order_qty!, unit_price!, line_amount!, received_qty, unreceived_qty, require_date, warehouse_code, source_pr_no, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_po_main (22): order_no!, supplier_code!, supplier_name!, dept_code!, buyer_code!, creator!, create_time, auditor, audit_time, total_qty, total_amount, tax_amount, bill_status, source_bill_no, require_date, remark, is_deleted, created_at, updated_at, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_post (12): post_code!, post_name!, dept_code!, post_level, post_type, status, remark, created_at, updated_at, is_deleted, creator, auditor
+
+erp_pr_detail (16): pr_no!, line_no!, material_code!, material_name!, spec, unit!, pr_qty!, converted_qty, estimate_price, require_date, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_pr_main (19): pr_no!, dept_code!, applicant!, creator!, create_time, auditor, audit_time, total_qty, total_estimate_amount, bill_status, require_date, source_bill_no, remark, is_deleted, created_at, updated_at, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_process (12): process_code!, process_name!, process_type, standard_hour, default_workshop, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_receivable_ledger (21): ledger_no!, customer_code!, customer_name!, related_bill_no!, receivable_amount!, received_amount, balance_amount!, bill_date!, due_date!, age_days, is_overdue, bill_status, remark, created_at, updated_at, is_deleted, creator, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_role (10): role_code!, role_name!, data_scope, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_routing (17): routing_id!, product_code!, routing_version, seq_no!, process_code!, process_name!, workshop_code!, standard_hour!, is_inspection, is_key_process, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_salary_record (25): salary_no!, emp_code!, emp_name!, dept_code!, salary_month!, base_salary, performance_salary, allowance, overtime_fee, social_personal, fund_personal, tax, other_deduction, total_salary, real_salary, status, creator, remark, created_at, updated_at, is_deleted, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_so_detail (19): order_no!, line_no!, material_code!, material_name!, spec, unit!, order_qty!, delivered_qty, undelivered_qty, unit_price!, line_amount!, delivery_date, warehouse_code, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_so_main (23): order_no!, customer_code!, customer_name!, dept_code!, salesman_code!, creator!, create_time, auditor, audit_time, total_qty, total_amount, tax_amount, bill_status, delivery_date, delivery_address, source_bill_no, remark, is_deleted, created_at, updated_at, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_stock (18): material_code!, warehouse_code!, stock_qty, locked_qty, occupy_qty, available_qty, unit_cost, stock_amount, last_in_date, last_out_date, updated_at, created_at, is_deleted, creator, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_stock_alert (25): alert_no!, alert_type!, alert_level, material_code!, material_name!, warehouse_code!, warehouse_name!, batch_no, current_value!, threshold_value!, diff_value!, handle_status, handler, handle_time, handle_remark, trigger_time, remark, created_at, updated_at, is_deleted, creator, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_stock_batch (21): batch_no!, material_code!, warehouse_code!, source_bill_no!, in_qty!, remain_qty!, unit_cost!, remain_amount!, in_date!, produce_date, expire_date, supplier_code, status, created_at, updated_at, is_deleted, creator, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_stock_bill_detail (18): bill_no!, line_no!, material_code!, material_name!, spec, unit!, qty!, unit_price, line_amount, batch_no, produce_date, expire_date, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_stock_bill_main (20): bill_no!, bill_type!, direction!, warehouse_code!, dept_code, creator!, create_time, auditor, audit_time, related_bill_no, total_qty, total_amount, bill_status, remark, is_deleted, created_at, updated_at, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_supplier (18): supplier_code!, supplier_name!, supplier_type, contact, phone, address, bank_name, bank_account, tax_no, credit_level, payment_days, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_vmi_consume (20): consume_no!, supplier_code!, warehouse_code!, material_code!, material_name!, consume_qty!, unit_price!, total_amount!, consume_date!, related_bill_no, settle_status, remark, created_at, updated_at, is_deleted, creator, auditor, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_voucher_detail (17): voucher_no!, line_no!, subject_code!, subject_name!, digest!, debit_amount, credit_amount, customer_code, supplier_code, dept_code, emp_code, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_voucher_main (23): voucher_no!, voucher_word, period!, voucher_date!, attachment_count, creator!, create_time, auditor, audit_time, bookkeeper, book_time, total_debit, total_credit, bill_status, source_bill_type, source_bill_no, remark, is_deleted, created_at, updated_at, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_warehouse (16): warehouse_code!, warehouse_name!, warehouse_type, dept_code, warehouse_manager, workshop, address, is_vmi, belong_supplier, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_wo_main (31): order_no!, product_code!, product_name!, spec, unit!, plan_qty!, finish_qty, scrap_qty, workshop_code!, workshop_name!, dept_code!, planner_code!, creator!, create_time, auditor, audit_time, plan_start_date!, plan_end_date!, actual_start_date, actual_end_date, bill_status, source_bill_no, bom_version, routing_version, remark, is_deleted, created_at, updated_at, scope_dept_code, scope_wh_code, scope_emp_code
+
+erp_wo_material (16): order_no!, line_no!, material_code!, material_name!, unit!, require_qty!, picked_qty, unpicked_qty, loss_rate, warehouse_code, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_wo_process (20): order_no!, seq_no!, process_code!, process_name!, workshop_code!, plan_qty!, finish_qty, scrap_qty, plan_start_time, plan_end_time, actual_start_time, actual_end_time, process_status, operator, remark, creator, auditor, created_at, updated_at, is_deleted
+
+erp_workshop (13): workshop_code!, workshop_name!, workshop_type!, dept_code!, manager, capacity_per_day, status, remark, creator, auditor, created_at, updated_at, is_deleted

@@ -1,0 +1,42 @@
+sys_audit_log.event_type [varchar(32)] :: 事件类型：login/logout/login_fail/pwd_change/account_lock/account_unlock/query/write/approval/reversal/kb_manage/perm_change/deny
+sys_audit_log.target_type [varchar(32)] :: 目标类型：erp_bill/kb_doc/role/user/config
+sys_audit_log.result [varchar(16)] :: 结果：success / fail / denied
+sys_audit_log.deny_reason [varchar(255)] :: 拒绝原因：越权尝试、参数校验失败等（T-27 仅留痕）
+sys_idempotency_key.status [varchar(16)] :: 状态：in_progress处理中 / done已完成 / failed失败
+sys_kb_chunk.index_a_status [varchar(16)] :: 索引A(云主)状态：pending/indexed/failed
+sys_kb_chunk.index_b_status [varchar(16)] :: 索引B(本地备)状态：pending/indexed/failed（异步补写）
+sys_kb_chunk.status [tinyint] :: 状态：1有效 0失效（文档更新后旧切片置0）
+sys_kb_document.doc_type [varchar(32)] :: 文档类型：制度/流程/口径/术语/产品手册/操作手册
+sys_kb_document.index_status [varchar(16)] :: 索引状态：pending待处理 / indexing处理中 / indexed已入库 / failed失败 / stale待重建
+sys_kb_document.status [tinyint] :: 状态：1启用 0停用
+sys_kb_document_version.status [tinyint] :: 状态：1有效 0作废
+sys_kb_index_watermark.status [tinyint] :: 状态：1正常 0异常
+sys_login_session.end_reason [varchar(16)] :: 终止原因：logout登出 / timeout超时 / pwd_change改密 / force强制 / lock锁定
+sys_login_session.status [tinyint] :: 状态：1有效 0已终止
+sys_permission.perm_type [varchar(16)] :: 类型：tool工具 / menu菜单 / api接口
+sys_post.status [tinyint] :: 状态：1启用 0停用
+sys_post_tool.status [tinyint] :: 状态：1启用 0停用
+sys_role.data_scope_level [varchar(16)] :: 组织层级辅助范围：全部/本部门/本部门及下级/本人（R-13 降级为辅助，主过滤以三维为准）
+sys_role.status [tinyint] :: 状态：1启用 0停用
+sys_runtime_config.value_type [varchar(16)] :: 值类型：string/int/bool/json
+sys_sensitive_word.category [varchar(32)] :: 分类：政治/暴恐/色情/违规/自定义
+sys_sensitive_word.match_type [varchar(16)] :: 匹配方式：contains包含 / exact精确 / regex正则
+sys_sensitive_word.action [varchar(16)] :: 命中动作：refuse礼貌拒答 / replace替换 / log仅记录
+sys_tool_registry.tool_category [varchar(16)] :: 类别：read只读 / write写操作（FR-16）
+sys_tool_registry.phase [varchar(8)] :: 落地分期：P1一期 / P2二期 / P3三期（按目录排期）
+sys_tool_registry.status [tinyint] :: 状态：1启用 0停用
+sys_user.status [tinyint] :: 状态：1正常 2锁定 0停用（T-13 管理员可解锁）
+sys_user_data_scope.business_type [varchar(32)] :: 业务类型：all/purchase/sale/workorder/stock/finance/hr；all=全局默认范围
+sys_user_data_scope.scope_dept_code [varchar(32)] :: 组织维度：可见部门编码，值来自 erp_department.dept_code
+sys_user_data_scope.scope_wh_code [varchar(32)] :: 仓库维度：可见仓库编码，值来自 erp_warehouse.warehouse_code
+sys_user_data_scope.scope_emp_code [varchar(32)] :: 业务员维度：可见人员编码，值来自 erp_employee.emp_code
+sys_user_data_scope.combine_rule [varchar(16)] :: 组合规则：intersect取交集（T-23 定案）/ union取并集（预留不启用）
+sys_user_data_scope.status [tinyint] :: 状态：1生效 0失效
+sys_write_approval.approval_mode [varchar(16)] :: 审批模式：self一期自批 / superior上级审批 / erp ERP审批流（预留）
+sys_write_approval.result [varchar(16)] :: 结果：approved通过 / rejected驳回
+sys_write_approval.erp_callback_status [varchar(16)] :: ERP 回调状态：pending/success/fail（预留字段，一期不用）
+sys_write_request.status [varchar(20)] :: 状态：preview待确认 / confirmed已确认 / pending_approval待审批 / approved已批准 / executing执行中 / executed已执行 / rejected已驳回 / expired确认超时作废 / reversed已撤销 / failed执行失败
+sys_write_request.exec_result [json] :: 执行结果（成功/失败详情）
+sys_write_reversal.reversal_type [varchar(16)] :: 类型：cancel撤销（未执行）/ reverse冲销（已执行，生成反向单据）
+sys_write_reversal.reason [varchar(500)] :: 撤销/冲销原因
+sys_write_reversal.reversal_status [varchar(16)] :: 状态：pending处理中 / success成功 / failed失败

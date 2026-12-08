@@ -1,0 +1,51 @@
+# ==========================================================
+# AI_ERP 项目 Git 忽略规则
+# 裁决：上传「正式交付物 + 所有文档最终版」，排除工作区私有数据与中间版本
+# ==========================================================
+
+# --- 工作区私有数据（记忆、备份、临时脚本；不是临时缓存，勿删目录） ---
+.workbuddy/
+
+# --- 中间版本 / 备份文件 ---
+*.bak
+*.pre-agent.bak
+*.v*bak
+*~
+*.tmp
+
+# --- Python 后端 ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# --- Node / Vue 前端 ---
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.vite/
+
+# --- 构建产物 ---
+dist/
+build/
+
+# --- 运行时日志 ---
+logs/
+*.log
+
+# --- IDE / 操作系统 ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,43 @@
+sys_audit_log (22): user_id, username, session_id, event_type!, action!, tool_name, target_type, target_id, request_summary, result, deny_reason, perm_layer, response_ms, client_ip, trace_id, event_time, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_idempotency_key (14): idem_key!, req_id, user_id!, tool_name!, payload_hash!, result_ref, status, expire_at!, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_kb_chunk (21): chunk_id!, doc_id!, version!, domain!, chapter, seq_no!, content, content_hash!, token_count, source_url, index_a_status, index_b_status, index_a_at, index_b_at, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_kb_document (19): doc_id!, title!, domain!, doc_type, file_name, file_path, file_size, source_url, cur_version, chunk_count, index_status, perm_domain, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_kb_document_version (14): doc_id!, version!, content, change_summary, editor, is_current, index_rebuilt, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_kb_index_watermark (17): domain!, index_slot!, embedding_model, collection_name, watermark, last_synced_at, pending_count, is_active, switch_allowed, last_switch_at, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_login_session (16): user_id!, jti!, token_version!, login_at!, expire_at!, logout_at, login_ip, user_agent, end_reason, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_permission (12): perm_code!, perm_name!, tool_name, domain, perm_type, is_write, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_post (12): post_code!, post_name!, dept_code, role_code, post_level, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_post_tool (10): post_code!, tool_id!, is_default, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_role (12): role_code!, role_name!, post_code, is_builtin, data_scope_level, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_role_permission (7): role_id!, permission_id!, creator, auditor, created_at, updated_at, is_deleted
+
+sys_runtime_config (13): cfg_key!, cfg_value!, cfg_group!, value_type, description, is_secret, updated_by, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_sensitive_word (11): word!, category, match_type, action, enabled, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_tool_registry (20): tool_name!, tool_name_cn!, domain!, tool_category, perm_code, description, param_schema, erp_api, jump_template, require_confirm, require_approval, allow_reversal, phase, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_user (22): username!, pwd_hash!, real_name, emp_code, dept_code, post_code, phone, email, token_version, fail_count, lock_until, pwd_updated_at, must_change_pwd, last_login_at, last_login_ip, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_user_data_scope (15): user_id!, business_type, scope_dept_code, scope_wh_code, scope_emp_code, scope_values, combine_rule, source, status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_user_feedback (14): message_id!, user_id!, question, answer_summary, is_correct, comment, handled, handle_remark, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_user_role (7): user_id!, role_id!, creator, auditor, created_at, updated_at, is_deleted
+
+sys_write_approval (16): req_id!, req_no!, approver_id!, approver_role, approval_mode, result!, opinion, approved_at, erp_approval_ref, erp_callback_status, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_write_request (26): req_no!, user_id!, tool_name!, domain!, payload!, preview, preview_hash, status, confirm_at, confirm_expire_at, approved_at, executed_at, reversed_at, erp_bill_no, exec_result, fail_reason, idem_key!, tx_id, retry_count, perm_snapshot, remark, creator, auditor, created_at, updated_at, is_deleted
+
+sys_write_reversal (16): req_id!, req_no!, reversal_type, reason, operator_id!, original_snapshot, reverse_bill_no, reversal_status, fail_reason, reversed_at, remark, creator, auditor, created_at, updated_at, is_deleted

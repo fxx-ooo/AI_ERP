@@ -1,0 +1,61 @@
+erp_account_subject.subject_type [varchar(32)] :: 科目类型：资产/负债/共同/权益/成本/损益
+erp_account_subject.balance_direction [varchar(8)] :: 余额方向：借/贷
+erp_account_subject.auxiliary_type [varchar(64)] :: 辅助核算类型：客户/供应商/部门/人员
+erp_account_subject.status [tinyint] :: 状态：1启用 0停用
+erp_attendance_record.status [varchar(16)] :: 状态：草稿/已确认/已审核
+erp_bom.child_material_type [varchar(32)] :: 子项类型：自制/外购/委外
+erp_bom.bom_level [int] :: BOM层级：0成品 1一级子件 2二级子件
+erp_bom.status [tinyint] :: 状态：1启用 0停用
+erp_customer.customer_type [varchar(32)] :: 客户分类：经销商/直销/终端/电商
+erp_customer.status [tinyint] :: 状态：1启用 0停用
+erp_data_permission.business_type [varchar(32)] :: 业务类型：purchase/sale/workorder/stock/finance/hr
+erp_data_permission.permission_dimension [varchar(32)] :: 权限维度：org(组织)/warehouse(仓库)/employee(业务员)；R-13 原 dept/emp 已迁移
+erp_data_permission.dimension_value [varchar(64)] :: 维度取值：组织/仓库/人员编码；NULL 表示按 data_scope 动态判定
+erp_department.dept_type [varchar(32)] :: 部门类型：生产/采购/仓储/销售/财务/行政
+erp_department.status [tinyint] :: 状态：1启用 0停用
+erp_employee.status [tinyint] :: 状态：1在职 0离职
+erp_expense_main.expense_type [varchar(32)] :: 报销类型：差旅费/招待费/办公费/交通费
+erp_expense_main.bill_status [varchar(16)] :: 状态：已创建/审核中/已审核/已付款/已驳回
+erp_inventory_ledger.direction [varchar(8)] :: 出入方向：in入库 out出库
+erp_material.category [varchar(32)] :: 物料分类：原材料/半成品/产成品/辅料
+erp_material.material_attr [varchar(16)] :: 物料属性：外购/自制/委外
+erp_material.valuation_method [varchar(32)] :: 计价方式：移动加权平均/月末一次加权平均/先进先出/个别计价
+erp_material.status [tinyint] :: 状态：1启用 0停用
+erp_material_borrow.bill_status [varchar(16)] :: 状态：已借出/部分归还/全部归还/已逾期
+erp_mrp_plan.plan_type [varchar(16)] :: 计划类型：采购建议/生产建议/委外建议
+erp_mrp_plan.plan_status [varchar(16)] :: 状态：待确认/已下达/已关闭
+erp_mrp_plan.source_type [varchar(32)] :: 需求来源：销售订单/预测/安全库存
+erp_outsource_order.bill_status [varchar(16)] :: 状态：已创建/已发料/加工中/部分入库/全部入库/已关闭
+erp_outsource_supplier.cooperate_type [varchar(32)] :: 合作类型：来料加工/包工包料
+erp_outsource_supplier.settlement_method [varchar(32)] :: 结算方式：按月结算/按单结算
+erp_outsource_supplier.status [tinyint] :: 状态：1启用 0停用
+erp_payable_ledger.bill_status [varchar(16)] :: 状态：未结清/部分结清/已结清
+erp_po_main.bill_status [varchar(16)] :: 单据状态：已创建/已审核/部分到货/全部到货/已关闭
+erp_post.post_type [varchar(32)] :: 岗位类型：管理岗/技术岗/操作岗/职能岗
+erp_post.status [tinyint] :: 状态：1启用 0停用
+erp_pr_main.bill_status [varchar(16)] :: 状态：已创建/已审核/部分转单/全部转单/已关闭/已驳回
+erp_process.process_type [varchar(32)] :: 工序类型：加工/装配/检验/包装
+erp_process.status [tinyint] :: 状态：1启用 0停用
+erp_receivable_ledger.bill_status [varchar(16)] :: 状态：未结清/部分结清/已结清
+erp_role.data_scope [varchar(16)] :: 数据权限范围：全部/本部门/本部门及下级/本人（R-13 降级为组织层级辅助字段，主过滤以三维为准）
+erp_role.status [tinyint] :: 状态：1启用 0停用
+erp_routing.status [tinyint] :: 状态：1启用 0停用
+erp_salary_record.status [varchar(16)] :: 状态：已核算/已审核/已发放
+erp_so_main.bill_status [varchar(16)] :: 单据状态：已创建/已审核/部分发货/全部发货/已关闭
+erp_stock_alert.alert_type [varchar(32)] :: 预警类型：缺货预警/超储预警/呆滞预警/效期预警
+erp_stock_alert.alert_level [varchar(16)] :: 预警级别：一般/重要/紧急
+erp_stock_alert.handle_status [varchar(16)] :: 处理状态：待处理/处理中/已关闭
+erp_stock_batch.status [tinyint] :: 状态：1可用 0已用完
+erp_stock_bill_main.bill_type [varchar(32)] :: 单据类型：采购入库/生产入库/领料出库/销售出库/其他入库/其他出库
+erp_stock_bill_main.direction [varchar(8)] :: 出入方向：in入库 out出库
+erp_stock_bill_main.bill_status [varchar(16)] :: 单据状态：已创建/已审核/已关闭
+erp_supplier.supplier_type [varchar(32)] :: 供应商分类：原材料/辅料/设备/服务
+erp_supplier.status [tinyint] :: 状态：1启用 0停用
+erp_vmi_consume.settle_status [varchar(16)] :: 结算状态：未结算/已对账/已开票/已付款
+erp_voucher_main.bill_status [varchar(16)] :: 状态：已创建/已审核/已记账/已作废
+erp_warehouse.warehouse_type [varchar(32)] :: 仓库类型：原材料仓/成品仓/半成品仓/车间仓/不良品仓
+erp_warehouse.status [tinyint] :: 状态：1启用 0停用
+erp_wo_main.bill_status [varchar(16)] :: 工单状态：计划/已下达/执行中/已完工/已关闭
+erp_wo_process.process_status [varchar(16)] :: 工序状态：待加工/加工中/已完工/已质检/延期
+erp_workshop.workshop_type [varchar(32)] :: 类型：加工车间/装配车间/委外车间/质检工位
+erp_workshop.status [tinyint] :: 状态：1启用 0停用
