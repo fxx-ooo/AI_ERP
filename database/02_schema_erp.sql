@@ -1,5 +1,8 @@
--- 来源: docs/06-ERP测试数据库设计.md v1.2（2026-12-08 U-07 专项裁决）
+-- 来源: docs/06-ERP测试数据库设计.md v1.3（2026-12-08 U-07 归位专项）
 -- 自动生成，勿手工修改；表结构与设计文档逐字一致；53 张表（原 45 + U-07 新增 8）
+-- 【2026-12-08 受控修正】U-07 8 张新表 DDL 拼接缺陷已修：is_deleted 后双逗号、
+--   scope_* 三列错置于索引定义之后（MySQL 语法错误 1064）。仅修语法与列顺序，
+--   列集合 / 注释 / 索引零改动，逐表对账一致；修正前备份见 02_schema_erp.sql.bak。
 SET NAMES utf8mb4;
 CREATE DATABASE IF NOT EXISTS ai_erp_test DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE ai_erp_test;
@@ -1262,14 +1265,14 @@ CREATE TABLE erp_supplier_price (
     auditor VARCHAR(32) DEFAULT NULL COMMENT '审核人 [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',,
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
+    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
+    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     UNIQUE KEY uk_supplier_price (supplier_code, material_code, price_type, min_qty, effective_date),
     INDEX idx_supplier (supplier_code),
     INDEX idx_material (material_code),
     INDEX idx_effective (effective_date),
-    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
-    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
-    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     INDEX idx_scope (scope_dept_code, scope_wh_code, scope_emp_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='供应商价格主表（U-07 新增：协议价/阶梯价）';
 
@@ -1289,15 +1292,15 @@ CREATE TABLE erp_serial_number (
     auditor VARCHAR(32) DEFAULT NULL COMMENT '审核人 [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',,
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
+    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
+    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     UNIQUE KEY uk_serial_no (serial_no),
     INDEX idx_material (material_code),
     INDEX idx_batch (batch_no),
     INDEX idx_bill (bill_no),
     INDEX idx_status (sn_status),
-    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
-    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
-    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     INDEX idx_scope (scope_dept_code, scope_wh_code, scope_emp_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='序列号台账（U-07 新增：批次追溯）';
 
@@ -1318,15 +1321,15 @@ CREATE TABLE erp_stocktake_diff (
     auditor VARCHAR(32) DEFAULT NULL COMMENT '审核人 [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',,
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
+    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
+    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     UNIQUE KEY uk_stocktake_diff (bill_no, line_no),
     INDEX idx_bill (bill_no),
     INDEX idx_material (material_code),
     INDEX idx_diff_type (diff_type),
     INDEX idx_handle (handle_status),
-    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
-    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
-    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     INDEX idx_scope (scope_dept_code, scope_wh_code, scope_emp_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='盘点差异表（U-07 新增）';
 
@@ -1347,15 +1350,15 @@ CREATE TABLE erp_invoice_main (
     auditor VARCHAR(32) DEFAULT NULL COMMENT '审核人 [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',,
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
+    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
+    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     UNIQUE KEY uk_invoice_no (invoice_no),
     INDEX idx_supplier (supplier_code),
     INDEX idx_invoice_date (invoice_date),
     INDEX idx_match (match_status),
     INDEX idx_related (related_bill_no),
-    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
-    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
-    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     INDEX idx_scope (scope_dept_code, scope_wh_code, scope_emp_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='采购发票主表（U-07 新增）';
 
@@ -1373,7 +1376,7 @@ CREATE TABLE erp_invoice_detail (
     auditor VARCHAR(32) DEFAULT NULL COMMENT '审核人 [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',,
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',
     UNIQUE KEY uk_invoice_detail (invoice_no, line_no),
     INDEX idx_invoice_no (invoice_no),
     INDEX idx_material (material_code)
@@ -1393,14 +1396,14 @@ CREATE TABLE erp_wo_byproduct (
     auditor VARCHAR(32) DEFAULT NULL COMMENT '审核人 [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',,
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',
+    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
+    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
+    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     UNIQUE KEY uk_wo_byproduct (order_no, line_no),
     INDEX idx_order (order_no),
     INDEX idx_material (material_code),
     INDEX idx_bill (bill_no),
-    scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
-    scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
-    scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
     INDEX idx_scope (scope_dept_code, scope_wh_code, scope_emp_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工单副产品表（U-07 新增）';
 
@@ -1419,13 +1422,13 @@ CREATE TABLE erp_wo_change_log (
     auditor VARCHAR(32) DEFAULT NULL COMMENT '审核人 [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',,
-    INDEX idx_order (order_no),
-    INDEX idx_change_type (change_type),
-    INDEX idx_change_time (change_time),
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',
     scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
     scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
     scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
+    INDEX idx_order (order_no),
+    INDEX idx_change_type (change_type),
+    INDEX idx_change_time (change_time),
     INDEX idx_scope (scope_dept_code, scope_wh_code, scope_emp_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='工单变更历史（U-07 新增）';
 
@@ -1446,13 +1449,13 @@ CREATE TABLE erp_cost_allocation (
     auditor VARCHAR(32) DEFAULT NULL COMMENT '审核人 [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',,
-    UNIQUE KEY uk_cost_allocation (order_no, period, cost_type),
-    INDEX idx_period (period),
-    INDEX idx_product (product_code),
+    is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除：0否 1是',
     scope_dept_code VARCHAR(32) DEFAULT NULL COMMENT '组织维度锚点 [v1.2 新增]',
     scope_wh_code VARCHAR(32) DEFAULT NULL COMMENT '仓库维度锚点（NULL 不限制）[v1.2 新增]',
     scope_emp_code VARCHAR(32) DEFAULT NULL COMMENT '业务员维度锚点 [v1.2 新增]',
+    UNIQUE KEY uk_cost_allocation (order_no, period, cost_type),
+    INDEX idx_period (period),
+    INDEX idx_product (product_code),
     INDEX idx_scope (scope_dept_code, scope_wh_code, scope_emp_code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='生产成本归集表（U-07 新增）';
 

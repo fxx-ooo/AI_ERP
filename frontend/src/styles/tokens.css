@@ -1,0 +1,181 @@
+:root {
+  color-scheme: light;
+
+  /* ==========================================================
+     Primitive 原始色层 —— 全站唯一允许出现色值的地方
+     皮肤：azure-minimal 浅蓝极简（已通过 WCAG 对比度校验）
+     ========================================================== */
+  --p-white: #ffffff;
+  --p-blue-50: #f7fafc;
+  --p-blue-100: #eaf1f6;
+  --p-blue-150: #e4edf3;
+  --p-blue-200: #dce8f0;
+  --p-blue-300: #dceaf4;
+  --p-blue-400: #c6d9e7;
+  --p-blue-500: #b8ccda;
+  --p-blue-600: #7fa3bc;
+  --p-blue-700: #65798c;
+  --p-blue-800: #41566b;
+  --p-blue-900: #14263a;
+  --p-accent: #3477a0;
+  --p-accent-hover: #2b6a91;
+  --p-accent-active: #245d80;
+  --p-accent-light-3: #6b9bbb;
+  --p-accent-light-5: #94b8cf;
+  --p-accent-light-7: #bdd4e2;
+  --p-accent-light-8: #d6e5ee;
+  --p-accent-light-9: #eaf1f6;
+  --p-success: #2e7d32;
+  --p-success-soft: #e8f2e9;
+  --p-warning: #b26a00;
+  --p-warning-soft: #fbf1e2;
+  --p-danger: #a83b33;
+  --p-danger-hover: #8e3029;
+  --p-danger-soft: #f9eceb;
+  --p-info: #2c6a8c;
+  --p-info-soft: #e5f0f5;
+  --p-ink-rgb: 20, 38, 58;
+
+  /* 站点展示层专用（官网 / 登录）：浅蓝渐变，仍为唯一色值来源 */
+  --p-hero-top: #e7f1fa;
+  --p-hero-mid: #f5f9fd;
+  --p-auth-top: #e4eff9;
+  --p-auth-bottom: #d8e8f4;
+
+  /* ==========================================================
+     Semantic 语义层 —— 组件只准引用这一层
+     背景五层 / 描边三档 / 文字三档 / 状态色
+     ========================================================== */
+  --bg-canvas: var(--p-blue-100);
+  --bg-surface: var(--p-blue-50);
+  --bg-raised: var(--p-white);
+  --bg-subtle: var(--p-blue-200);
+  --bg-inset: var(--p-blue-150);
+  --bg-accent-soft: var(--p-blue-300);
+  --bg-hero: linear-gradient(180deg, var(--p-hero-top) 0%, var(--p-hero-mid) 68%, var(--bg-raised) 100%);
+  --bg-auth-brand: linear-gradient(160deg, var(--p-auth-top) 0%, var(--p-auth-bottom) 100%);
+
+  --fg-primary: var(--p-blue-900);
+  --fg-secondary: var(--p-blue-800);
+  --fg-muted: var(--p-blue-700);
+  --fg-on-accent: var(--p-white);
+
+  --border-subtle: var(--p-blue-200);
+  --border-default: var(--p-blue-500);
+  --border-strong: var(--p-blue-600);
+
+  --accent: var(--p-accent);
+  --accent-hover: var(--p-accent-hover);
+  --accent-active: var(--p-accent-active);
+
+  --status-success: var(--p-success);
+  --status-success-soft: var(--p-success-soft);
+  --status-warning: var(--p-warning);
+  --status-warning-soft: var(--p-warning-soft);
+  --status-danger: var(--p-danger);
+  --status-danger-soft: var(--p-danger-soft);
+  --status-info: var(--p-info);
+  --status-info-soft: var(--p-info-soft);
+
+  --shadow-panel: 0 1px 2px rgba(var(--p-ink-rgb), 0.04);
+  --shadow-strong: 0 6px 20px rgba(var(--p-ink-rgb), 0.1);
+
+  /* ==========================================================
+     Component 组件层 —— 具体控件的最终取值
+     ========================================================== */
+  --btn-primary-bg: var(--accent);
+  --btn-primary-bg-hover: var(--accent-hover);
+  --btn-primary-fg: var(--fg-on-accent);
+  --btn-secondary-bg: var(--bg-raised);
+  --btn-secondary-fg: var(--fg-primary);
+  --btn-ghost-bg-hover: var(--bg-accent-soft);
+  --btn-danger-fg: var(--status-danger);
+  --btn-disabled-bg: var(--bg-subtle);
+  --btn-disabled-fg: var(--fg-muted);
+
+  --panel-bg: var(--bg-raised);
+  --panel-border: var(--border-subtle);
+  --panel-head-bg: var(--bg-surface);
+  --table-head-bg: var(--bg-surface);
+  --table-row-hover: var(--bg-accent-soft);
+  --table-line: var(--border-subtle);
+
+  --input-bg: var(--bg-raised);
+  --input-border: var(--border-default);
+  --input-border-focus: var(--accent);
+  --input-border-invalid: var(--status-danger);
+
+  --badge-info-bg: var(--status-info-soft);
+  --badge-info-fg: var(--status-info);
+  --badge-success-bg: var(--status-success-soft);
+  --badge-success-fg: var(--status-success);
+  --badge-warning-bg: var(--status-warning-soft);
+  --badge-warning-fg: var(--status-warning);
+  --badge-danger-bg: var(--status-danger-soft);
+  --badge-danger-fg: var(--status-danger);
+
+  --focus-ring: var(--accent);
+  --link-fg: var(--accent);
+  --link-fg-hover: var(--accent-active);
+
+  /* 字体 / 间距 / 圆角 */
+  --font-body: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+
+  --text-1: 16px;
+  --text-2: 19px;
+  --text-3: 25px;
+  --text-4: 31px;
+  --text-small: 13px;
+
+  --space-0: 4px;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+
+  --radius-panel: 8px;
+  --radius-button: 6px;
+  --radius-card: 8px;
+  --rail-width: 232px;
+
+  /* ==========================================================
+     兼容别名 —— 存量组件过渡用，值全部来自 Semantic 层
+     新代码请直接使用上方语义 / 组件变量
+     ========================================================== */
+  --color-ledger: var(--bg-canvas);
+  --color-ink: var(--fg-primary);
+  --color-mill: var(--accent);
+  --color-mill-soft: var(--bg-accent-soft);
+  --color-safety: var(--status-warning);
+  --color-safety-soft: var(--status-warning-soft);
+  --color-rule: var(--border-subtle);
+  --color-muted: var(--fg-muted);
+  --color-field: var(--bg-raised);
+  --color-verified: var(--status-success);
+  --color-verified-soft: var(--status-success-soft);
+  --color-stop: var(--status-danger);
+  --color-stop-soft: var(--status-danger-soft);
+  --color-rail: var(--bg-surface);
+  --color-rail-text: var(--fg-secondary);
+
+  /* Element Plus 主色对齐浅蓝皮肤，避免两套蓝并存 */
+  --el-color-primary: var(--p-accent);
+  --el-color-primary-light-3: var(--p-accent-light-3);
+  --el-color-primary-light-5: var(--p-accent-light-5);
+  --el-color-primary-light-7: var(--p-accent-light-7);
+  --el-color-primary-light-8: var(--p-accent-light-8);
+  --el-color-primary-light-9: var(--p-accent-light-9);
+  --el-color-primary-dark-2: var(--p-accent-active);
+  --el-color-success: var(--p-success);
+  --el-color-warning: var(--p-warning);
+  --el-color-danger: var(--p-danger);
+  --el-color-info: var(--p-blue-800);
+  --el-border-radius-base: var(--radius-button);
+  --el-border-color: var(--border-default);
+  --el-border-color-light: var(--border-subtle);
+  --el-text-color-primary: var(--fg-primary);
+  --el-text-color-regular: var(--fg-secondary);
+  --el-fill-color-blank: var(--bg-raised);
+  --el-font-family: var(--font-body);
+}

@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档编号 | DB-06 |
 | 阶段 | ② 文档 → 详细设计（数据库层） |
-| 版本 | **v1.2**（2026-12-08 U-07 专项裁决：新增 8 张表 + 现有 3 张表加 9 列，45→53 张） |
+| 版本 | **v1.3**（2026-12-08 T2 逐列比对受控修正：纠正 v1.2 §5 DDL 中 U-07 九列错植落表——签收 6 列从 `erp_pr_main` 归位 `erp_stock_bill_main`、勾稽 2 列从 `erp_material_wh_param` 归位 `erp_payable_ledger`；仅改本文 DDL 落表，列定义/表数/脚本/运行库均不变。v1.2：U-07 专项裁决新增 8 张表 + 现有 3 张表加 9 列，45→53 张） |
 | 范围 | 一期 P0 建表 + 二期/三期预置 + U-07 补齐，共 **53 张表**（原 45 + 新增 8） |
 | 状态 | **已确认**（2026-12-07 三批确认 + 2026-12-08 U-07 专项裁决）— **53 张表 DDL 定稿** |
 | 上游 | `01-需求评审纪要.md`、`02-产品需求文档.md` v3.3、`03-概要设计文档.md` v2.3、`04-技术架构文档.md` v1.0、`ERP测试数据表结构.md`（原始素材） |
@@ -646,13 +646,6 @@ CREATE TABLE erp_pr_main (
     require_date DATE DEFAULT NULL COMMENT '需求日期',
     source_bill_no VARCHAR(32) DEFAULT NULL COMMENT '来源单号（MRP计划）',
     remark VARCHAR(500) DEFAULT NULL COMMENT '备注',
-    -- [v1.2 新增] U-07：签收 / 退货 / 红字发票 / 退款状态（6 列）
-    sign_status VARCHAR(16) DEFAULT NULL COMMENT '签收状态：待签收/已签收/拒收 [v1.2 新增]',
-    sign_time DATETIME DEFAULT NULL COMMENT '签收时间 [v1.2 新增]',
-    sign_by VARCHAR(32) DEFAULT NULL COMMENT '签收人 [v1.2 新增]',
-    return_reason VARCHAR(255) DEFAULT NULL COMMENT '退货原因 [v1.2 新增]',
-    red_invoice_flag TINYINT DEFAULT 0 COMMENT '红字发票标记：1是 0否 [v1.2 新增]',
-    refund_status VARCHAR(16) DEFAULT NULL COMMENT '退款状态：未退款/部分退款/已退款 [v1.2 新增]',
     is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -1063,6 +1056,13 @@ CREATE TABLE erp_stock_bill_main (
     total_amount DECIMAL(16,4) DEFAULT 0.0000 COMMENT '单据总金额',
     bill_status VARCHAR(16) NOT NULL DEFAULT '已创建' COMMENT '单据状态：已创建/已审核/已关闭',
     remark VARCHAR(500) DEFAULT NULL COMMENT '备注',
+    -- [v1.2 新增 / v1.3 归位] U-07：签收 / 退货 / 红字发票 / 退款状态（6 列）← 原误植于 erp_pr_main，v1.3 归位
+    sign_status VARCHAR(16) DEFAULT NULL COMMENT '签收状态：待签收/已签收/拒收 [v1.2 新增]',
+    sign_time DATETIME DEFAULT NULL COMMENT '签收时间 [v1.2 新增]',
+    sign_by VARCHAR(32) DEFAULT NULL COMMENT '签收人 [v1.2 新增]',
+    return_reason VARCHAR(255) DEFAULT NULL COMMENT '退货原因 [v1.2 新增]',
+    red_invoice_flag TINYINT DEFAULT 0 COMMENT '红字发票标记：1是 0否 [v1.2 新增]',
+    refund_status VARCHAR(16) DEFAULT NULL COMMENT '退款状态：未退款/部分退款/已退款 [v1.2 新增]',
     is_deleted TINYINT DEFAULT 0 COMMENT '逻辑删除',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -1298,9 +1298,6 @@ CREATE TABLE erp_material_wh_param (
     is_enable_alert TINYINT DEFAULT 1 COMMENT '是否启用预警：1是 0否',
     owner_code VARCHAR(32) DEFAULT NULL COMMENT '物料负责人（仓管员/计划员）',
     remark VARCHAR(255) DEFAULT NULL COMMENT '备注',
-    -- [v1.2 新增] U-07：发票勾稽（2 列）
-    match_status VARCHAR(16) DEFAULT '未勾稽' COMMENT '勾稽状态：未勾稽/部分勾稽/已勾稽 [v1.2 新增]',
-    invoice_no VARCHAR(32) DEFAULT NULL COMMENT '关联发票号 → erp_invoice_main.invoice_no [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     is_deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是 [本轮补齐]',
@@ -1690,6 +1687,9 @@ CREATE TABLE erp_payable_ledger (
     age_days INT DEFAULT 0 COMMENT '账龄天数',
     bill_status VARCHAR(16) DEFAULT '未结清' COMMENT '状态：未结清/部分结清/已结清',
     remark VARCHAR(255) DEFAULT NULL COMMENT '备注',
+    -- [v1.2 新增 / v1.3 归位] U-07：发票勾稽（2 列）← 原误植于 erp_material_wh_param，v1.3 归位
+    match_status VARCHAR(16) DEFAULT '未勾稽' COMMENT '勾稽状态：未勾稽/部分勾稽/已勾稽 [v1.2 新增]',
+    invoice_no VARCHAR(32) DEFAULT NULL COMMENT '关联发票号 → erp_invoice_main.invoice_no [v1.2 新增]',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     is_deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是 [本轮补齐]',

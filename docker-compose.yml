@@ -1,0 +1,124 @@
+# AI_ERP 一期运行环境（T2 / R-33 单节点 Standalone）
+# 启动：docker compose up -d    停止：docker compose down
+# 凭据全部从 .env 读取（复制 .env.example 后填写），不在此文件写真实口令
+# 镜像 tag 固定（R-12 / C3），不使用 latest
+
+services:
+  # === 系统库（22 张 sys_*）与 ERP 库（53 张 erp_*）物理分离用同实例不同 database（A1 两库分离）===
+  mysql:
+    image: mysql:8.0.40
+    container_name: aierp-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_SYS_DB:-aierp_sys}
+      TZ: Asia/Shanghai
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 建库脚本：01 系统库、02 ERP 库、06 增量 ALTER（不重灌）、07 新表种子
+      - ./database:/docker-entrypoint-initdb.d:ro
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # === 缓存 / 会话 / 幂等键 / Query 与 chunk 向量缓存（R-24/25/28、X-08、X-05）===
+  redis:
+    image: redis:7.4.1
+    container_name: aierp-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?请在 .env 设置 REDIS_PASSWORD}"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # === Milvus 依赖：etcd（元数据）===
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.16
+    container_name: aierp-etcd
+    restart: unless-stopped
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    command: etcd -advertise-client-urls=http://etcd:2379 -listen-client-urls=http://0.0.0.0:2379 --data-dir=/etcd
+    volumes:
+      - etcd_data:/etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # === Milvus 依赖：MinIO（对象存储，存向量文件）===
+  minio:
+    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    container_name: aierp-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?请在 .env 设置 MINIO_ROOT_PASSWORD}
+    command: minio server /minio_data --console-address ":9001"
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/minio_data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # === 向量库 Milvus Standalone 2.5+（R-33/R-36 稀疏 BM25 需 >= 2.5）===
+  milvus:
+    image: milvusdb/milvus:v2.5.10
+    container_name: aierp-milvus
+    restart: unless-stopped
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?请在 .env 设置 MINIO_ROOT_PASSWORD}
+      COMMON_SECURITY_AUTHORIZATIONENABLED: "false"
+    command: ["milvus", "run", "standalone"]
+    ports:
+      - "${MILVUS_PORT:-19530}:19530"
+    volumes:
+      - milvus_data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mysql_data:
+  redis_data:
+  etcd_data:
+  minio_data:
+  milvus_data:
+
+# 说明：
+# - 应用后端（FastAPI）一期由本地 uvicorn 运行或后续补 app 服务，本 compose 只起基础设施。
+# - MySQL 初始化脚本目录含 01/02/03/04/05/06/07，按文件名顺序执行；已导入的库改用 06_alter 增量脚本，不重灌。
+# - 镜像 tag 固定于核验日可用稳定版；升级须走 C3 重新核验（版本/CVE/官方出处）。

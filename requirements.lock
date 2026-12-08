@@ -1,0 +1,45 @@
+# AI_ERP 后端依赖锁定文件（T2 / C3 裁决产出）
+# 核验日期：2026-12-08；来源：PyPI JSON API（版本/发布日期）+ OSV.dev（CVE）
+# 全部条目 Python 3.13 兼容（PyPI classifiers 含 3.13，requires_python 允许 3.13）
+# 安装：pip install -r requirements.lock
+# 升级须重新走 C3 官方源核验，禁止浮动版本
+
+# === Web 框架与校验（R-12 / R-17）===
+fastapi==0.165.2            # 上传 2026-12-05；OSV 0 CVE
+uvicorn==0.56.0             # 上传 2026-12-07；OSV 0 CVE
+pydantic==2.14.4            # 上传 2026-11-19；OSV 0 CVE
+python-multipart==0.0.34    # 上传 2026-11-16；OSV 0 CVE；M07 文件上传
+
+# === 数据访问（R-30 / R-24-25 / R-33）===
+# 2026-12-08 受控变更：R-30 由 async 改为同步 engine + pymysql（04 v1.2 / 09 v1.2）；
+#   DSN 统一 mysql+pymysql://...，不再引入 aiomysql/asyncmy。
+# SQLAlchemy 2.1.10：2.x 延续线，Session API 与 2.0 兼容；核验后取最新稳定版
+sqlalchemy==2.1.10          # 上传 2026-12-04；OSV 0 CVE
+pymysql==1.2.4              # 核验 2026-12-08；OSV 0 CVE；MySQL 同步驱动（注意 __version__ 报协议版本 2.2.8，包版本看 VERSION 元组）
+redis==8.2.0                # 上传 2026-11-23；OSV 0 CVE
+pymilvus==3.0.4             # 上传 2026-11-30；OSV 0 CVE；需服务端 Milvus >= 2.5（R-36 稀疏 BM25）
+
+# === Agent / 异步（R-31 / R-37）===
+langgraph==1.2.25           # 上传 2026-12-01；OSV 0 CVE；版本变动快，务必锁
+celery==5.7.0               # 上传 2026-11-05；OSV 0 CVE
+
+# === 鉴权与安全（R-32 / FR-01）===
+# 【供应链门禁替换】python-jose 3.5.0 有 CRITICAL CVE（CVE-2024-33663 / CVE-2026-85394，
+#   算法混淆 DER 公钥绕过），按 threat-modeling 门禁拒绝引入，改用 PyJWT（OSV 0 CVE）。
+#   R-32「JWT + token_version」设计决策不变，仅换实现库。
+pyjwt==2.15.1               # 上传 2026-09-28；OSV 0 CVE；Python 3.13 兼容
+passlib==1.9.6              # 上传 2026-12-03；OSV 0 CVE；密码哈希
+bcrypt==5.1.0               # 上传 2026-12-01；OSV 0 CVE；passlib bcrypt 后端
+
+# === LLM / Embedding SDK（R-34 / R-35，配置化，型号 T2 后核验）===
+openai==3.66.0              # 上传 2026-12-07；OSV 0 CVE；OpenAI 协议兼容 SDK
+
+# === 测试栈（R-39 / R-40）===
+pytest==9.2.0               # 上传 2026-10-27；OSV 0 CVE
+pytest-asyncio==1.5.0       # 上传 2026-11-12；OSV 0 CVE
+pytest-cov==7.1.0           # 上传 2026-03-21；OSV 0 CVE
+httpx==0.29.0               # 上传 2026-11-26；OSV 0 CVE
+pip-audit==2.10.1           # 上传 2026-06-10；OSV 0 CVE；供应链审计工具
+
+# === 验证码（X-22：Pillow 零依赖自绘，环境已装）===
+pillow==13.0.0              # 上传 2026-10-16；OSV 0 CVE
