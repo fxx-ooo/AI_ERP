@@ -229,6 +229,15 @@ class BaseRepository(Generic[ModelT]):
             # 维度为 NULL：不限制（A3），不追加条件
         return and_(*clauses) if clauses else true()
 
+    def commit(self) -> None:
+        """显式提交本仓储所属 Session（Service 层写操作末尾调用）。
+
+        BaseRepository 默认不 commit（09 §5.3），事务边界归 Service；本方法提供给
+        Service 在其 UnitOfWork 末端显式提交，避免“写了但没提交、Session 关闭即回滚”。
+        写库场景下 caller 必须调用，否则数据不落库。
+        """
+        self.session.commit()
+
     def mask_rows(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """L3 脱敏钩子。具体规则在 dao/l3_masking.py（待建）由 DI 注入 masker。
 

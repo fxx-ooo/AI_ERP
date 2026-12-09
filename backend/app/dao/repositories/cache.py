@@ -1,0 +1,139 @@
+"""Redis 缓存仓储（T7 · 09 §7.2 / R-24/25/28，ICacheRepository 实现）。
+
+- query 向量缓存：emb:{A|B}:{改写后文本hash}；chunk 缓存：emb:chunk:{A|B}:{chunk_id}；
+- 多轮上下文：chat:ctx:{user_id}:{session_id}，TTL 30min 滑动续期、最近 5 轮（X-21）；
+- 限流计数：rate:{bucket}，INCR + EXPIRE（U-16 分级限流）；
+- 验证码答案：captcha:{token}，一次性校验后即删（X-22）。
+
+连接延迟到首次调用（redis.from_url 不握手）；不可用时抛 DataSourceError 由上层
+fail-closed——绝不返回假命中冒充缓存（FR-09 S5/S6）。
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import redis as redis_lib
+
+from app.contracts.dto import MessageVO
+from app.contracts.errors import DataSourceError, ErrorCode
+from app.core.config import get_settings
+
+_CTX_KEY = "chat:ctx:{user_id}:{session_id}"
+_QUERY_KEY = "emb:{slot}:{text_hash}"
+_CHUNK_KEY = "emb:chunk:{slot}:{chunk_id}"
+_CAPTCHA_KEY = "captcha:{token}"
+_RATE_KEY = "rate:{bucket}"
+
+
+def _client() -> redis_lib.Redis:
+    try:
+        return redis_lib.from_url(get_settings().redis_url, decode_responses=True)
+    except Exception as exc:  # 配置/URL 错误也不伪装成功
+        raise DataSourceError(ErrorCode.ERP_SOURCE_UNAVAILABLE, details={"cache_init": str(exc)}) from exc
+
+
+def _guard(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except DataSourceError:
+        raise
+    except Exception as exc:
+        raise DataSourceError(
+            ErrorCode.ERP_SOURCE_UNAVAILABLE, details={"op": getattr(fn, "__name__", "?"), "err": str(exc)}
+        ) from exc
+
+
+class RedisCacheRepository:
+    """ICacheRepository 同步实现；async 适配在 core/async_bridge 完成。"""
+
+    def __init__(self) -> None:
+        self._r = _client()
+
+    # --- 向量缓存 ---
+    def get_vector(self, key: str) -> list[float] | None:
+        raw = _guard(self._r.get, key)
+        return json.loads(raw) if raw else None
+
+    def set_vector(self, key: str, vec: list[float], ttl: int) -> None:
+        _guard(self._r.setex, key, ttl, json.dumps(vec))
+
+    @staticmethod
+    def query_key(slot: str, text_hash: str) -> str:
+        return _QUERY_KEY.format(slot=slot, text_hash=text_hash)
+
+    @staticmethod
+    def chunk_key(slot: str, chunk_id: str) -> str:
+        return _CHUNK_KEY.format(slot=slot, chunk_id=chunk_id)
+
+    def get_chunks_batch(self, keys: list[str]) -> dict[str, list[float]]:
+        if not keys:
+            return {}
+        vals = _guard(self._r.mget, keys)
+        return {k: json.loads(v) for k, v in zip(keys, vals) if v}
+
+    def set_chunks_batch(self, mapping: dict[str, list[float]], ttl: int) -> None:
+        if not mapping:
+            return
+        pipe = self._r.pipeline()
+        for k, v in mapping.items():
+            pipe.setex(k, ttl, json.dumps(v))
+        _guard(pipe.execute)
+
+    # --- 多轮上下文（X-21） ---
+    def get_context(self, session_id: int, user_id: int) -> list[MessageVO]:
+        key = _CTX_KEY.format(user_id=user_id, session_id=session_id)
+        raw = _guard(self._r.get, key)
+        if not raw:
+            return []
+        return [MessageVO.model_validate(m) for m in json.loads(raw)]
+
+    def append_context(self, session_id: int, user_id: int, msg: MessageVO, max_turns: int = 5) -> None:
+        key = _CTX_KEY.format(user_id=user_id, session_id=session_id)
+        raw = _guard(self._r.get, key)
+        items = json.loads(raw) if raw else []
+        items.append(msg.model_dump(mode="json"))
+        items = items[-max_turns * 2:]  # 一问一答算一轮
+        ttl = get_settings().chat_context_ttl
+        _guard(self._r.setex, key, ttl, json.dumps(items, ensure_ascii=False))
+
+    def clear_context(self, session_id: int, user_id: int) -> None:
+        _guard(self._r.delete, _CTX_KEY.format(user_id=user_id, session_id=session_id))
+
+    # --- 限流（U-16） ---
+    def incr_rate(self, bucket: str, window_sec: int = 60) -> int:
+        key = _RATE_KEY.format(bucket=bucket)
+        pipe = self._r.pipeline()
+        pipe.incr(key)
+        pipe.expire(key, window_sec, nx=True)
+        results = _guard(pipe.execute)
+        return int(results[0])
+
+    # --- 验证码（X-22 一次性） ---
+    def save_captcha(self, token: str, answer: str, ttl: int) -> None:
+        _guard(self._r.setex, _CAPTCHA_KEY.format(token=token), ttl, answer.upper())
+
+    def verify_captcha(self, token: str, answer: str) -> bool:
+        key = _CAPTCHA_KEY.format(token=token)
+        expected = _guard(self._r.get, key)
+        if expected and expected == answer.strip().upper():
+            _guard(self._r.delete, key)  # 校验后即删，一次性
+            return True
+        return False
+
+    # --- 运维：按前缀清缓存（M08-05） ---
+    def clear_prefix(self, prefix: str) -> int:
+        keys = list(_guard(self._r.scan_iter, match=prefix + "*", count=500))
+        if keys:
+            _guard(self._r.delete, *keys)
+        return len(keys)
+
+    def cache_stats(self) -> dict[str, Any]:
+        info = _guard(self._r.info, "stats")
+        return {
+            "hits": info.get("keyspace_hits", 0),
+            "misses": info.get("keyspace_misses", 0),
+        }
+
+
+__all__ = ["RedisCacheRepository"]
