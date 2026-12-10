@@ -60,6 +60,20 @@ def align_tools(session) -> int:
     return count
 
 
+# 管理类功能权限（Controller require_perm 使用；与 40 工具权限分开维护）。
+_ADMIN_PERMS = {
+    "perm:user:manage": "用户管理",
+    "perm:user:unlock": "用户解锁",
+    "perm:user:reset": "密码重置",
+    "perm:role:manage": "角色权限配置",
+    "perm:scope:manage": "三维数据权限配置",
+    "perm:kb:manage": "知识库管理",
+    "perm:index:manage": "索引运维",
+    "perm:audit:view": "审计查询",
+    "perm:config:manage": "运行配置管理",
+}
+
+
 def align_permissions(session) -> dict[str, int]:
     from app.dao.models.system import SysPermission
     from app.dao.models.rbac import SysRolePermission
@@ -76,6 +90,19 @@ def align_permissions(session) -> dict[str, int]:
             session.add(row)
             session.flush()
         ids[spec.perm_code] = row.id
+    # 管理权限点（旧种子只种了工具权限，导致管理员被自己的 require_perm 挡在门外）。
+    for code, name in _ADMIN_PERMS.items():
+        row = session.scalar(select(SysPermission).where(SysPermission.perm_code == code))
+        if not row:
+            row = SysPermission(
+                perm_code=code, perm_name=name, tool_name=None, domain="system",
+                perm_type="function", is_write=1 if code.endswith("manage") else 0,
+                creator="seed_align",
+            )
+            session.add(row)
+            session.flush()
+        ids[code] = row.id
+
     # R01 授全部权限（SYS_ADMIN 演示账号）。
     admin_role = session.execute(text("SELECT id FROM sys_role WHERE role_code='R01'")).scalar()
     if admin_role:

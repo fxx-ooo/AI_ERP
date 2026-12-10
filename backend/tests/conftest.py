@@ -46,6 +46,16 @@ def app():
     return create_app()
 
 
+@pytest.fixture(autouse=True)
+def _isolate_rate_limit():
+    """每个用例前清空限流计数，避免跨用例/跨演示脚本累积触发 429。"""
+    try:
+        from app.core.container import _make_cache
+        _make_cache().clear_prefix("rate:")
+    except Exception:
+        pass  # Redis 不可用时由具体用例自行失败/跳过
+
+
 @pytest.fixture
 def client(app):
     return TestClient(app)

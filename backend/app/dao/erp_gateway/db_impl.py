@@ -55,11 +55,11 @@ class DbErpGateway:
         from app.dao.erp_gateway.write_engine import execute_write
         return execute_write(session, tool_name, payload, scope, tx)
 
-    async def reverse(self, bill_no: str, reversal_type: str, tx) -> ReverseResult:
+    async def reverse(self, bill_no: str, reversal_type: str, tx, *, tool_name: str | None = None) -> ReverseResult:
         session = getattr(tx, "_session", None) or self._sessions()
         try:
             from app.dao.erp_gateway.write_engine import execute_reversal
-            return await run_sync(execute_reversal, session, bill_no, reversal_type, tx)
+            return await run_sync(execute_reversal, session, bill_no, reversal_type, tx, tool_name=tool_name)
         finally:
             if getattr(tx, "_session", None) is None:
                 session.close()

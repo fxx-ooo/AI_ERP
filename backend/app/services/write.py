@@ -17,9 +17,11 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.contracts.dto import (
-    Principal, ReversalVO, ToolCall, WriteRequestVO,
+    AuditEvent, Principal, ReversalVO, ToolCall, WriteRequestVO,
 )
-from app.contracts.enums import WRITE_TRANSITIONS, ReversalType, WriteStatus
+from app.contracts.enums import (
+    WRITE_TRANSITIONS, PermLayer, ReversalType, WriteStatus,
+)
 from app.contracts.errors import (
     IdempotencyError, PermissionError, StateConflictError, ValidationError,
     ErrorCode, DataSourceError,
@@ -221,7 +223,12 @@ class WriteService(IWriteService):
         return await run_sync(_done)
 
     async def reverse(self, principal: Principal, req_no: str, reason: str) -> ReversalVO:
-        def _do():
+        """撤销：ERP 冲销先落库 → 系统库状态转 reversed → 撤销单 + 审计（X-09 顺序）。
+
+        失败时 ERP 整单回滚，write_request 保持 executed，撤销单记录失败原因，
+        绝不出现"标了 reversed 但 ERP 单据还活着"的假象。
+        """
+        def _prep():
             row = self._repo.get_by_req_no(req_no)
             if not row:
                 raise StateConflictError(ErrorCode.WRITE_STATE_CONFLICT)
@@ -230,22 +237,69 @@ class WriteService(IWriteService):
                 raise StateConflictError(ErrorCode.WRITE_STATE_CONFLICT, details={"reason": "not_reversible"})
             if row.status != WriteStatus.EXECUTED.value:
                 raise StateConflictError(ErrorCode.WRITE_STATE_CONFLICT, details={"current": row.status})
+            if not row.erp_bill_no:
+                raise DataSourceError(ErrorCode.ERP_SOURCE_UNAVAILABLE,
+                                      details={"reversal": "no_erp_bill_no", "req_no": req_no})
+            return row, spec
+
+        row, spec = await run_sync(_prep)
+
+        # ERP 先冲销并提交（原单 + 明细整单标记，不物理删除）。
+        with unit_of_work(gateway_mode=get_settings().erp_gateway, trace_id="-") as uow:
+            tx = uow.dto()
+            object.__setattr__(tx, "_session", uow.erp)
+            try:
+                erp_result = await self._gateway.reverse(
+                    row.erp_bill_no, ReversalType.REVERSE.value, tx, tool_name=row.tool_name
+                )
+                uow.commit_erp()
+            except Exception as exc:
+                uow.rollback_all()
+                def _record_failure():
+                    self._repo.save_reversal(
+                        req_id=row.id, req_no=req_no, reversal_type=ReversalType.REVERSE.value,
+                        reason=reason, operator_id=principal.user_id,
+                        original_snapshot={"payload": row.payload, "erp_bill_no": row.erp_bill_no},
+                        reversal_status="failed", fail_reason=str(exc)[:500], reversed_at=_now(),
+                    )
+                    self._repo.commit()
+                await run_sync(_record_failure)
+                await self._audit.record(AuditEvent(
+                    user_id=principal.user_id, username=principal.username,
+                    event_type="WRITE_REVERSE",
+                    action="reverse", tool_name=row.tool_name, target_type="write_request",
+                    target_id=req_no, request_summary=f"撤销失败: {str(exc)[:120]}",
+                    result="deny", perm_layer=PermLayer.L4.value, trace_id="-",
+                ))
+                raise
+
+        def _done():
             self._transition(req_no, WriteStatus.EXECUTED.value, WriteStatus.REVERSED.value)
             rev = self._repo.save_reversal(
                 req_id=row.id, req_no=req_no, reversal_type=ReversalType.REVERSE.value,
                 reason=reason, operator_id=principal.user_id,
                 original_snapshot={"payload": row.payload, "erp_bill_no": row.erp_bill_no},
-                reversal_status="pending", reversed_at=_now(),
+                reverse_bill_no=erp_result.reverse_bill_no,
+                reversal_status="success", reversed_at=_now(),
             )
-            row.reversed_at = _now()
+            now = _now()
+            row.reversed_at = now
+            # 冲销单号/状态存 sys_write_reversal；request 表只承载状态机字段。
             self._repo.update(row)
-            self._repo.commit()  # 撤销单 + 冲销时间跨请求持久化
+            self._repo.commit()  # executed→reversed + 撤销单跨请求持久化
             return ReversalVO(
                 req_no=req_no, reversal_status="reversed",
-                reverse_bill_no=f"RV{_now().strftime('%Y%m%d%H%M%S')}",
-                reversed_at=_iso(row.reversed_at),
+                reverse_bill_no=erp_result.reverse_bill_no, reversed_at=_iso(now),
             )
-        return await run_sync(_do)
+        vo = await run_sync(_done)
+        await self._audit.record(AuditEvent(
+            user_id=principal.user_id, username=principal.username,
+            event_type="WRITE_REVERSE",
+            action="reverse", tool_name=row.tool_name, target_type="write_request",
+            target_id=req_no, request_summary=f"撤销成功 {row.erp_bill_no} → {vo.reverse_bill_no}",
+            result="success", perm_layer=PermLayer.L4.value, trace_id="-",
+        ))
+        return vo
 
     def list_requests(self, filters: dict, page):
         slice_ = self._repo.paginate(filters=filters, query=page)

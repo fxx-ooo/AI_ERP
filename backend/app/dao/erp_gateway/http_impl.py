@@ -68,9 +68,10 @@ class HttpErpGateway:
         )
         return WriteExecResult.model_validate(data)
 
-    async def reverse(self, bill_no, reversal_type, tx) -> ReverseResult:
+    async def reverse(self, bill_no, reversal_type, tx, *, tool_name: str | None = None) -> ReverseResult:
         data = await self._post(
-            f"/api/v1/erp-sim/reversal/{bill_no}", {"reversal_type": reversal_type},
+            f"/api/v1/erp-sim/reversal/{bill_no}",
+            {"reversal_type": reversal_type, "tool_name": tool_name},
             trace_id=getattr(tx, "trace_id", None),
         )
         return ReverseResult.model_validate(data)

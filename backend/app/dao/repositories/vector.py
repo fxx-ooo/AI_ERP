@@ -1,35 +1,45 @@
-"""Milvus 双索引向量仓储（T7 · R-22/R-23/R-36，IVectorRepository 实现）。
+"""Milvus 双索引向量仓储（T7 · 09 §7.2 / R-12/R-13）。
 
-- 每业务域 × 2 collection（A/B 槽），collection 名 = kb_{domain}_{slot}_{model_hash}；
-- upsert A 同步写、B 异步补写（上层 Celery/线程池驱动）；
-- hybrid_search：稠密向量 + 原生稀疏 BM25（Milvus ≥2.5 SPARSE），返回带双分数的 Hit；
-- delete_by_doc：文档更新/删除时 chunk 软删失效（U-18），向量按 doc_id+version 删除。
+- 每业务域 A/B 双 collection：kb_{domain}_{slot}_{model_hash8}；
+- schema：dense=FLOAT_VECTOR(1536) + sparse=SPARSE_FLOAT_VECTOR（BM25 风格权重）；
+- 检索：dense + sparse 两路混合召回，RRFRanker(k=60) 融合；
+- 查询侧与入库侧使用同一 md5(token)→INT64 映射，保证稀疏语义一致。
 
-连接延迟到首次调用；不可用时抛 DataSourceError（fail-closed，不编造召回结果）。
-双实现 db/http 不经过本仓储差异——两套 Gateway 共用同一向量层（C 方案）。
+注意：RRF 精排仍在 contracts.rag.rrf_merge（无 IO，可单测）；此处是 Milvus
+服务端混合召回的 RRF，与业务层 RRF 是不同层级（09 §7.2 / M13-08）。
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
-from typing import Any
 
 from app.contracts.dto import ChunkVector, Hit, IndexContext
 from app.contracts.errors import DataSourceError, ErrorCode
 from app.core.config import get_settings
 
-# 稀疏向量构造：Milvus BM25 需 (indices, values) 形态；此处做分词计数的轻量实现。
-# 生产可换 pymilvus.model 的 BM25EmbeddingFunction（C3 新依赖门禁），不擅自引入。
+_DENSE_DIM = 1536  # 默认（生产 Embedding）；离线 HashEmbeddingFallback 为 256，按实际动态建表
+_SPARSE_MAX = 512
+
+
+def collection_name(ctx: IndexContext, dim: int = _DENSE_DIM) -> str:
+    mh = hashlib.md5(ctx.embedding_model.encode("utf-8")).hexdigest()[:8]
+    return f"kb_{ctx.domain}_{ctx.index_slot}_{mh}_d{dim}"
+
+
 def _sparse_from_text(text: str) -> dict[str, float]:
-    tokens = [t for t in text.lower().replace("/", " ").split() if t]
+    tokens = [t for t in (text or "").lower().replace("/", " ").split() if t]
     counts: dict[str, int] = {}
     for t in tokens:
         counts[t] = counts.get(t, 0) + 1
     return {t: float(c) for t, c in counts.items()}
 
 
-def collection_name(ctx: IndexContext) -> str:
-    mh = hashlib.md5(ctx.embedding_model.encode("utf-8")).hexdigest()[:8]
-    return f"kb_{ctx.domain}_{ctx.index_slot}_{mh}"
+def sparse_ids(sparse: dict[str, float]) -> dict[int, float]:
+    """token → 稳定 INT64 id（与入库/查询共用）。"""
+    out: dict[int, float] = {}
+    for key, weight in list((sparse or {}).items())[:_SPARSE_MAX]:
+        out[int(hashlib.md5(key.encode("utf-8")).hexdigest()[:8], 16)] = float(weight)
+    return out
 
 
 class MilvusVectorRepository:
@@ -37,99 +47,134 @@ class MilvusVectorRepository:
         self._uri = get_settings().milvus_uri
         self._connected = False
 
-    def _ensure(self) -> Any:
+    def _ensure(self) -> None:
         try:
-            from pymilvus import Collection, connections, DataType, FieldSchema, CollectionSchema
+            from pymilvus import connections
             if not self._connected:
                 connections.connect(alias="aierp", uri=self._uri)
                 self._connected = True
-            return (Collection, connections, DataType, FieldSchema, CollectionSchema)
         except Exception as exc:
             raise DataSourceError(
                 ErrorCode.ERP_SOURCE_UNAVAILABLE, details={"client": "milvus", "err": str(exc)}
             ) from exc
 
-    def _collection(self, ctx: IndexContext):
-        Collection, connections, DataType, FieldSchema, CollectionSchema = self._ensure()
-        name = collection_name(ctx)
+    def _client(self):
+        self._ensure()
+        from pymilvus import MilvusClient
+        return MilvusClient(uri=self._uri)
+
+    def _collection(self, ctx: IndexContext, dim: int = _DENSE_DIM):
+        self._ensure()  # 必须先建连接，ORM 侧 utility/Collection 依赖 alias="aierp"
+        from pymilvus import (
+            Collection, DataType, FieldSchema, CollectionSchema, utility,
+        )
+        name = collection_name(ctx, dim)
         try:
-            from pymilvus import utility
             if utility.has_collection(name, using="aierp"):
                 return Collection(name, using="aierp")
             fields = [
-                FieldSchema(name="chunk_id", dtype=DataType.VARCHAR, max_length=64, is_primary=True),
+                FieldSchema(name="chunk_id", dtype=DataType.VARCHAR, max_length=128, is_primary=True),
                 FieldSchema(name="doc_id", dtype=DataType.VARCHAR, max_length=64),
                 FieldSchema(name="version", dtype=DataType.VARCHAR, max_length=32),
                 FieldSchema(name="domain", dtype=DataType.VARCHAR, max_length=32),
                 FieldSchema(name="chapter", dtype=DataType.VARCHAR, max_length=255),
                 FieldSchema(name="content", dtype=DataType.VARCHAR, max_length=8192),
-                FieldSchema(name="dense", dtype=DataType.FLOAT_VECTOR, dim=1536),
-                FieldSchema(name="sparse_indices", dtype=DataType.INT64, max_capacity=512, dim=512),
-                FieldSchema(name="sparse_values", dtype=DataType.FLOAT, max_capacity=512, dim=512),
+                FieldSchema(name="dense", dtype=DataType.FLOAT_VECTOR, dim=dim),
+                FieldSchema(name="sparse", dtype=DataType.SPARSE_FLOAT_VECTOR),
             ]
             schema = CollectionSchema(fields, description=f"aierp kb {ctx.domain}/{ctx.index_slot}")
             col = Collection(name, schema, using="aierp")
-            col.create_index("dense", {"index_type": "HNSW", "metric_type": "COSINE", "params": {"M": 16, "efConstruction": 200}})
-            col.create_index("sparse_indices", {"index_type": "SPARSE_INVERTED_INDEX", "metric_type": "BM25"})
+            col.create_index("dense", {
+                "index_type": "HNSW", "metric_type": "COSINE",
+                "params": {"M": 16, "efConstruction": 200},
+            })
+            # token 权重已有本地 BM25 风格计数；Milvus 侧 sparse 字段不是
+            # Function 输出，metric 只能用 IP（BM25 metric 仅限 Function output）。
+            col.create_index("sparse", {
+                "index_type": "SPARSE_INVERTED_INDEX", "metric_type": "IP",
+                "params": {"drop_ratio_build": 0.2},
+            })
+            col.load()
             return col
         except Exception as exc:
             raise DataSourceError(
                 ErrorCode.ERP_SOURCE_UNAVAILABLE, details={"client": "milvus_col", "err": str(exc)}
             ) from exc
 
-    def upsert(self, ctx: IndexContext, chunks: list[ChunkVector]) -> None:
+    async def upsert(self, ctx: IndexContext, chunks: list[ChunkVector]) -> None:
+        """async 契约：同步 Milvus IO 下沉线程池（IVectorRepository.upsert）。"""
         if not chunks:
             return
-        col = self._collection(ctx)
+        await asyncio.to_thread(self._upsert_sync, ctx, chunks)
+
+    def _upsert_sync(self, ctx: IndexContext, chunks: list[ChunkVector]) -> None:
+        dim = len(chunks[0].dense or []) or _DENSE_DIM
+        col = self._collection(ctx, dim)
         try:
-            dense = [c.dense for c in chunks]
-            # 稀疏向量：dict[token,weight] → 需映射到 INT64 token id；这里用稳定哈希，
-            # 查询侧用同样映射，保证 BM25 语义一致（生产可换官方 BM25 function）。
-            def to_ids_vals(sp: dict[str, float]):
-                ids = [int(hashlib.md5(k.encode()).hexdigest()[:8], 16) for k in sp]
-                return ids, list(sp.values())
-            inds, vals = [], []
-            for c in chunks:
-                i, v = to_ids_vals(c.sparse or _sparse_from_text(c.content))
-                inds.append(i + [0] * (512 - len(i)))
-                vals.append(v + [0.0] * (512 - len(v)))
             entities = [
-                [c.chunk_id for c in chunks], [c.doc_id for c in chunks],
-                [c.version for c in chunks], [c.domain for c in chunks],
-                [c.chapter or "" for c in chunks], [c.content for c in chunks],
-                dense, inds, vals,
+                [c.chunk_id for c in chunks],
+                [c.doc_id for c in chunks],
+                [c.version or "V1.0" for c in chunks],
+                [c.domain for c in chunks],
+                [c.chapter or "" for c in chunks],
+                [(c.content or "")[:8192] for c in chunks],
+                [list(c.dense or [0.0] * dim) for c in chunks],
+                [sparse_ids(c.sparse or _sparse_from_text(c.content)) for c in chunks],
             ]
-            col.insert(entities)
+            col.upsert(entities)
             col.flush()
         except Exception as exc:
             raise DataSourceError(
                 ErrorCode.ERP_SOURCE_UNAVAILABLE, details={"op": "upsert", "err": str(exc)}
             ) from exc
 
-    def hybrid_search(self, ctx: IndexContext, dense: list[float], sparse: dict[str, float],
-                      top_k: int = 5) -> list[Hit]:
-        col = self._collection(ctx)
+    async def hybrid_search(
+        self, ctx: IndexContext, dense: list[float], sparse: dict[str, float],
+        top_k: int = 5,
+    ) -> list[Hit]:
+        """dense + sparse 双路召回 → Milvus 服务端 RRF(k=60) 融合。"""
+        return await asyncio.to_thread(self._hybrid_search_sync, ctx, dense, sparse, top_k)
+
+    def _hybrid_search_sync(
+        self, ctx: IndexContext, dense: list[float], sparse: dict[str, float],
+        top_k: int = 5,
+    ) -> list[Hit]:
+        from pymilvus import AnnSearchRequest, RRFRanker
+
+        dim = len(dense or []) or _DENSE_DIM
+        name = collection_name(ctx, dim)
+        col = self._collection(ctx, dim)
         try:
             col.load()
-            ids = [int(hashlib.md5(k.encode()).hexdigest()[:8], 16) for k in sparse]
-            ids = (ids + [0] * 512)[:512]
-            vals = (list(sparse.values()) + [0.0] * 512)[:512]
-            res = col.search(
-                data=[dense, [ids], [vals]],
+            client = self._client()
+            limit = max(1, min(top_k * 2, 64))
+            dense_req = AnnSearchRequest(
+                data=[list(dense or [0.0] * dim)],
                 anns_field="dense",
-                param={"nprobe": 16, "metric_type": "COSINE"},
-                limit=top_k * 2,
+                param={"metric_type": "COSINE", "params": {"ef": 64}},
+                limit=limit,
+            )
+            sparse_req = AnnSearchRequest(
+                data=[sparse_ids(sparse)],
+                anns_field="sparse",
+                param={"metric_type": "IP", "params": {"drop_ratio_search": 0.2}},
+                limit=limit,
+            )
+            rows = client.hybrid_search(
+                collection_name=name,
+                reqs=[dense_req, sparse_req],
+                ranker=RRFRanker(k=get_settings().rrf_k or 60),
+                limit=top_k,
                 output_fields=["chunk_id", "doc_id", "version", "chapter", "content"],
-                using="aierp",
             )
             hits: list[Hit] = []
-            for group in res:
+            for group in rows or []:
                 for r in group:
-                    e = r.entity
+                    entity = r.get("entity", {}) if isinstance(r, dict) else r.entity.__dict__
                     hits.append(Hit(
-                        chunk_id=e.get("chunk_id"), doc_id=e.get("doc_id"),
-                        version=e.get("version"), chapter=e.get("chapter"),
-                        content=e.get("content"), score=r.distance,
+                        chunk_id=entity.get("chunk_id"), doc_id=entity.get("doc_id"),
+                        version=entity.get("version"), chapter=entity.get("chapter"),
+                        content=entity.get("content"), score=float(r.get("distance", 0.0)),
                     ))
             return hits[:top_k]
         except Exception as exc:
@@ -137,19 +182,26 @@ class MilvusVectorRepository:
                 ErrorCode.ERP_SOURCE_UNAVAILABLE, details={"op": "hybrid_search", "err": str(exc)}
             ) from exc
 
-    def delete_by_doc(self, ctx: IndexContext, doc_id: str, version: str) -> None:
-        col = self._collection(ctx)
+    async def delete_by_doc(self, ctx: IndexContext, doc_id: str, version: str) -> None:
+        await asyncio.to_thread(self._delete_by_doc_sync, ctx, doc_id, version)
+
+    def _delete_by_doc_sync(self, ctx: IndexContext, doc_id: str, version: str) -> None:
+        from pymilvus import utility
+        self._ensure()
         try:
-            col.delete(f'doc_id == "{doc_id}" and version == "{version}"')
-            col.flush()
+            # 维度后缀在 collection 名里，按存在的实际 collection 删（兼容 256/1536）。
+            names = [n for n in utility.list_collections(using="aierp")
+                     if n.startswith(collection_name(ctx).rsplit("_d", 1)[0] + "_d")]
+            if not names:
+                return
+            for name in names:
+                col = self._collection(ctx, int(name.rsplit("_d", 1)[-1]))
+                col.delete(f'doc_id == "{doc_id}" and version == "{version}"')
+                col.flush()
         except Exception as exc:
             raise DataSourceError(
                 ErrorCode.ERP_SOURCE_UNAVAILABLE, details={"op": "delete_by_doc", "err": str(exc)}
             ) from exc
 
 
-def sparse_from_text(text: str) -> dict[str, float]:
-    return _sparse_from_text(text)
-
-
-__all__ = ["MilvusVectorRepository", "collection_name", "sparse_from_text"]
+__all__ = ["MilvusVectorRepository", "collection_name", "sparse_ids"]

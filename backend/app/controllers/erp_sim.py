@@ -80,7 +80,10 @@ async def reversal(bill_no: str, payload: dict, x_internal_token: str | None = H
                    request: Request = None, erp=Depends(get_erp_session)):
     _verify_internal(x_internal_token, request)
     tx = TxContext(tx_id="-", gateway_mode="http", trace_id=request.headers.get("X-Trace-Id"))
-    result = await run_sync(erp_sim_reverse, erp, bill_no, payload.get("reversal_type", "cancel"), tx)
+    result = await run_sync(
+        erp_sim_reverse, erp, bill_no, payload.get("reversal_type", "cancel"), tx,
+        payload.get("tool_name"),
+    )
     erp.commit()
     return ok(result.model_dump())
 

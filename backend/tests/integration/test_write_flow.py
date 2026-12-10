@@ -74,10 +74,77 @@ def test_write_happy_path_and_idempotency(client, admin_headers):
         r3 = client.post("/api/v1/tools/write/reversal",
                          json={"req_no": req_no, "reason": "pytest 撤销"}, headers=admin_headers)
         assert r3.status_code == 200, r3.text[:500]
+        reversal = r3.json()["data"]
+        assert reversal["reverse_bill_no"].startswith("RV")  # 网关生成，非 Service 伪造
+        assert reversal["reversal_status"] in ("reversed", "success")
+
+        # ERP 原单确实被标记冲销（不是只在系统库改状态）
+        s = get_erp_session_factory()()
+        try:
+            row = s.execute(text("SELECT bill_status, remark FROM erp_po_main WHERE order_no=:b"),
+                            {"b": bill_no}).first()
+            assert row is not None
+            assert row[0] == "已冲销", f"ERP 状态未回写: {row}"
+            assert "已冲销" in (row[1] or "")
+        finally:
+            s.close()
+
+        # 撤销单落库，冲销单号与出参一致
+        from app.dao.database import get_sys_session_factory
+        sys_s = get_sys_session_factory()()
+        try:
+            rec = sys_s.execute(text(
+                "SELECT reverse_bill_no, reversal_status FROM sys_write_reversal WHERE req_no=:r"
+            ), {"r": req_no}).first()
+            assert rec is not None
+            assert rec[0] == reversal["reverse_bill_no"]
+        finally:
+            sys_s.close()
+
         detail = client.get(f"/api/v1/tools/write/requests/{req_no}", headers=admin_headers)
         assert detail.json()["data"]["status"] == "reversed"
     finally:
         _cleanup(bill_no)
+
+
+def test_reverse_failure_keeps_executed(client, admin_headers):
+    """ERP 冲销失败时系统库必须保持 executed，撤销单记 failed（不出现假 reversed）。"""
+    from app.dao.database import get_sys_session_factory
+    payload = {
+        "tool_name": "do_purchase_order",
+        "payload": {"dept_code": "D07", "supplier_code": "S001", "buyer_code": "E001",
+                    "items": [{"material_code": "M001", "qty": 1}]},
+    }
+    req_no = client.post("/api/v1/tools/write/preview", json=payload,
+                         headers=admin_headers).json()["data"]["req_no"]
+    client.post("/api/v1/tools/write/confirm", json={"req_no": req_no}, headers=admin_headers)
+    client.post(f"/api/v1/tools/write/approvals/{req_no}",
+                json={"result": "approved"}, headers=admin_headers)
+    # 不发 execute，直接伪造一个已执行单（erp_bill_no 指向不存在的单据）
+    s = get_sys_session_factory()()
+    try:
+        s.execute(text("UPDATE sys_write_request SET status='executed', "
+                       "erp_bill_no='PO_NOT_EXIST_0001' WHERE req_no=:r"), {"r": req_no})
+        s.commit()
+    finally:
+        s.close()
+
+    r = client.post("/api/v1/tools/write/reversal",
+                    json={"req_no": req_no, "reason": "失败路径测试"}, headers=admin_headers)
+    assert r.status_code in (400, 409, 503), r.text[:400]
+
+    s = get_sys_session_factory()()
+    try:
+        status = s.execute(text("SELECT status FROM sys_write_request WHERE req_no=:r"),
+                           {"r": req_no}).scalar()
+        rec = s.execute(text(
+            "SELECT reversal_status, fail_reason FROM sys_write_reversal "
+            "WHERE req_no=:r ORDER BY id DESC LIMIT 1"
+        ), {"r": req_no}).first()
+    finally:
+        s.close()
+    assert status == "executed", f"失败撤销不得改状态: {status}"
+    assert rec and rec[0] == "failed" and rec[1]
 
 
 def test_cancel_lands_expired(client, admin_headers):

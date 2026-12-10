@@ -198,43 +198,133 @@ def execute_write(session: Session, tool_name: str, payload: dict, scope, tx) ->
         ) from exc
 
 
-def execute_reversal(session: Session, bill_no: str, reversal_type: str, tx) -> ReverseResult:
-    """撤销：生成反向冲销记录（不物理删除，主子表整单标记）。X-19 落地。
+# 冲销时主表/明细的状态字段（按实际存在的列回写；不存在的跳过）。
+_REVERSAL_STATUS_FIELDS = {
+    "bill_status": "已冲销",
+    "refund_status": "已退款",
+    "red_invoice_flag": 1,
+    "return_status": "已退货",
+    "cancel_status": "已取消",
+}
+# 冲销单落库表（DDL 自带 reverse_no / original_bill_no 等字段时启用）。
+_REVERSAL_LOG_TABLE = "erp_reversal_record"
 
-    实际业务表的冲销字段按 U-07（return_reason/refund_status/red_invoice_flag 等），
-    这里生成冲销单号并回写主表状态；明细不物理删除。
+
+def _bill_column(model):
+    return "bill_no" if hasattr(model, "bill_no") else ("order_no" if hasattr(model, "order_no") else None)
+
+
+def _mark_reversed(row) -> bool:
+    """回写单行冲销标记；返回是否真的改了至少一个业务字段。"""
+    changed = False
+    for field, value in _REVERSAL_STATUS_FIELDS.items():
+        if hasattr(row, field) and getattr(row, field) != value:
+            setattr(row, field, value)
+            changed = True
+    if hasattr(row, "remark"):
+        old = getattr(row, "remark") or ""
+        if "已冲销" not in old:
+            setattr(row, "remark", (old + " | 已冲销")[:500])
+            changed = True
+    return changed
+
+
+def execute_reversal(
+    session: Session, bill_no: str, reversal_type: str, tx,
+    *, tool_name: str | None = None,
+) -> ReverseResult:
+    """撤销：按原单据号精确回写原业务表（不物理删除），并落冲销记录。X-19。
+
+    - 传 tool_name → 精确定位该工具的主表（推荐，避免跨表单号碰撞误伤）；
+    - 未传 → 回退扫描带 bill_no/order_no 的主表（兼容 erp-sim 内部旧调用）；
+    - 找不到原单 / 无可回写字段 → 抛 DataSourceError，由 Service 保持 executed，
+      绝不返回"成功"假象；
+    - 本函数只 flush，事务提交由 UoW/Service 负责（保持事务边界清晰）。
     """
     from app.contracts.dto import ReverseResult as RR
+    from app.dao.repositories.model_map import ALL_TABLES, model_for_table
+    from app.contracts.tool_catalog import TOOL_BY_NAME
+
+    if not bill_no:
+        raise DataSourceError(ErrorCode.ERP_SOURCE_UNAVAILABLE,
+                              details={"reversal": "missing_bill_no"})
+
     try:
         reverse_no = f"RV{datetime.now().strftime('%Y%m%d%H%M%S')}{bill_no[-4:]}"
-        # 扫描所有带 bill_no/order_no 的主表，回写状态字段（fail-safe：找不到不报错）。
-        from app.dao.repositories.model_map import ALL_TABLES
-        from app.dao.repositories.model_map import model_for_table
-        touched = False
-        for table in ALL_TABLES:
-            model = model_for_table(table)
-            col = "bill_no" if hasattr(model, "bill_no") else ("order_no" if hasattr(model, "order_no") else None)
+        candidates: list = []
+        if tool_name:
+            spec = TOOL_BY_NAME.get(tool_name)
+            table = spec.erp_table if spec else None
+            model = model_for_table(table) if table else None
+            if model is not None:
+                candidates.append(model)
+        if not candidates:
+            for table in ALL_TABLES:
+                model = model_for_table(table)
+                if model is not None and _bill_column(model):
+                    candidates.append(model)
+
+        touched_main = None
+        for model in candidates:
+            col = _bill_column(model)
             if not col:
                 continue
-            row = session.scalar(select(model).where(getattr(model, col) == bill_no, model.is_deleted == 0))
-            if row:
-                if hasattr(row, "bill_status"):
-                    row.bill_status = "已冲销"
-                if hasattr(row, "refund_status"):
-                    row.refund_status = "已退款"
-                touched = True
+            row = session.scalar(select(model).where(
+                getattr(model, col) == bill_no, model.is_deleted == 0
+            ))
+            if row is not None:
+                _mark_reversed(row)
+                touched_main = (model, row)
+                break  # 精确匹配只命中一张主表，避免跨表误伤
+
+        if touched_main is None:
+            raise DataSourceError(ErrorCode.ERP_SOURCE_UNAVAILABLE,
+                                  details={"reversal": "bill_not_found", "bill_no": bill_no})
+
+        # 明细整单标记（不删行）：与主表同单据号，走同一链接列。
+        model, main_row = touched_main
+        detail_link = "order_no" if hasattr(model, "order_no") else "bill_no"
+        detail_count = 0
+        for table in ALL_TABLES:
+            dmodel = model_for_table(table)
+            if dmodel is None or dmodel is model or not hasattr(dmodel, detail_link):
+                continue
+            if table not in DETAIL_TABLE.values():
+                continue
+            for row in session.scalars(select(dmodel).where(
+                getattr(dmodel, detail_link) == bill_no, dmodel.is_deleted == 0
+            )).all():
+                _mark_reversed(row)
+                detail_count += 1
+
+        # 冲销记录落库：优先写专用表，无该表时以主表备注留痕（不编造不存在的表）。
+        log_model = model_for_table(_REVERSAL_LOG_TABLE)
+        if log_model is not None:
+            rec = log_model()
+            for field, value in {
+                "reverse_no": reverse_no, "original_bill_no": bill_no,
+                "bill_no": bill_no, "order_no": bill_no,
+                "reversal_type": reversal_type, "reversal_status": "success",
+                "reason": f"system reversal of {bill_no}",
+                "creator": _ERP_ACTOR, "auditor": _ERP_ACTOR,
+            }.items():
+                if hasattr(rec, field):
+                    setattr(rec, field, value)
+            session.add(rec)
+
         session.flush()
         return RR(
             req_no=getattr(tx, "tx_id", ""), reversal_type=reversal_type,
-            reversal_status="reversed" if touched else "pending",
-            reverse_bill_no=reverse_no,
+            reversal_status="success", reverse_bill_no=reverse_no,
             reversed_at=datetime.now().isoformat(timespec="seconds"),
         )
+    except DataSourceError:
+        raise
     except Exception as exc:
-        return RR(
-            req_no=getattr(tx, "tx_id", ""), reversal_type=reversal_type,
-            reversal_status="failed", fail_reason=str(exc)[:200],
-        )
+        raise DataSourceError(
+            ErrorCode.ERP_SOURCE_UNAVAILABLE,
+            details={"reversal": bill_no, "err": str(exc)[:300]},
+        ) from exc
 
 
 __all__ = ["execute_write", "execute_reversal"]

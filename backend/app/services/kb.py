@@ -48,7 +48,7 @@ class KbService(IKbService):
             if not cached:
                 to_embed.append(piece)
         if to_embed:
-            embedded = await self._embedding.embed(to_embed, 0)
+            embedded = await run_sync(self._embedding.embed, to_embed, 0)
             it = iter(embedded)
             for v in vectors:
                 if not v.dense:
@@ -81,7 +81,7 @@ class KbService(IKbService):
         qkey = self._cache.query_key(index_ctx.index_slot, qhash)
         dense = self._cache.get_vector(qkey)
         if dense is None:
-            dense = (await self._embedding.embed([question], 0))[0]
+            dense = (await run_sync(self._embedding.embed, [question], 0))[0]
             self._cache.set_vector(qkey, dense, get_settings().query_cache_ttl)
         hits = await self._vector.hybrid_search(
             index_ctx, dense, sparse_from_text(question), TOP_K * 2,

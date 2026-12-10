@@ -176,7 +176,8 @@ class IErpGateway(Protocol):
     ) -> WriteExecResult: ...
 
     async def reverse(
-        self, bill_no: str, reversal_type: str, tx: TxContext
+        self, bill_no: str, reversal_type: str, tx: TxContext,
+        *, tool_name: str | None = None,
     ) -> ReverseResult: ...
 
     async def get_bill(self, bill_type: str, bill_no: str, scope: DataScope) -> BillVO: ...

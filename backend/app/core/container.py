@@ -244,9 +244,9 @@ def erp_sim_write(erp_session, tool_name: str, payload: dict, scope, tx):
     return execute_write(erp_session, tool_name, payload, scope, tx)
 
 
-def erp_sim_reverse(erp_session, bill_no: str, reversal_type: str, tx):
+def erp_sim_reverse(erp_session, bill_no: str, reversal_type: str, tx, tool_name: str | None = None):
     from app.dao.erp_gateway.write_engine import execute_reversal
-    return execute_reversal(erp_session, bill_no, reversal_type, tx)
+    return execute_reversal(erp_session, bill_no, reversal_type, tx, tool_name=tool_name)
 
 
 def erp_sim_dict(erp_session, dict_type: str):
