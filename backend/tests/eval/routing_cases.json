@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "purpose": "C2 工具路由正确率 ≥90% 固定评测集（R-34 / D-05）",
+    "intent_values": ["data_query", "doc_qa", "rule_qa", "chitchat", "fallback"],
+    "note": "一期问句为规则路由可标注基线；接真实 LLM 后用同一套集测 LLM 路由正确率，规则基线仅作对照，不作为达标依据。"
+  },
+  "cases": [
+    {"q": "查一下当前库存余量", "intent": "data_query"},
+    {"q": "M001 物料还有多少库存？", "intent": "data_query"},
+    {"q": "最近的销售订单有哪些", "intent": "data_query"},
+    {"q": "采购订单 PO20260001 的状态", "intent": "data_query"},
+    {"q": "W02 仓库的入库记录", "intent": "data_query"},
+    {"q": "供应商 S001 的应付情况", "intent": "data_query"},
+    {"q": "客户本月的应收账款", "intent": "data_query"},
+    {"q": "查询生产工单进度", "intent": "data_query"},
+    {"q": "BOM 里有哪些物料", "intent": "data_query"},
+    {"q": "query_inventory 帮我查库存", "intent": "data_query"},
+    {"q": "采购订单的审批流程是怎样的", "intent": "doc_qa"},
+    {"q": "公司的报销制度是什么", "intent": "doc_qa"},
+    {"q": "库存盘点的操作手册", "intent": "doc_qa"},
+    {"q": "入库单填写规则说明", "intent": "doc_qa"},
+    {"q": "数据权限的口径如何定义", "intent": "doc_qa"},
+    {"q": "你好，你是谁", "intent": "chitchat"},
+    {"q": "讲个笑话", "intent": "chitchat"},
+    {"q": "今天天气怎么样", "intent": "chitchat"},
+    {"q": "asdfghjkl 无意义输入", "intent": "fallback"}
+  ]
+}

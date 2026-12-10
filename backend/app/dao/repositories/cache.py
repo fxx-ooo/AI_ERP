@@ -129,10 +129,21 @@ class RedisCacheRepository:
         return len(keys)
 
     def cache_stats(self) -> dict[str, Any]:
+        """缓存命中观测（M08-05 / R-26）。
+
+        口径：Redis INFO stats 的 keyspace_hits/misses 是**实例级累计值**，
+        非本业务独占，hit_rate 为该累计比值，仅供趋势观测，不等同于
+        query/chunk 业务缓存命中率。R-26 的 80% 硬指标需业务级埋点后才能判定。
+        """
         info = _guard(self._r.info, "stats")
+        hits = int(info.get("keyspace_hits", 0) or 0)
+        misses = int(info.get("keyspace_misses", 0) or 0)
+        total = hits + misses
         return {
-            "hits": info.get("keyspace_hits", 0),
-            "misses": info.get("keyspace_misses", 0),
+            "hits": hits,
+            "misses": misses,
+            "hit_rate": round(hits / total, 4) if total else None,
+            "scope": "redis_instance_cumulative",
         }
 
 
