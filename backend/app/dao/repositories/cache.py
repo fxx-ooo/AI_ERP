@@ -80,15 +80,43 @@ class RedisCacheRepository:
             pipe.setex(k, ttl, json.dumps(v))
         _guard(pipe.execute)
 
-    # --- 多轮上下文（X-21） ---
-    def get_context(self, session_id: int, user_id: int) -> list[MessageVO]:
+    # --- 会话索引（一期元数据存 Redis hash：chat:sessions:{user_id}） ---
+    @staticmethod
+    def _session_index_key(user_id: int) -> str:
+        return f"chat:sessions:{user_id}"
+
+    def save_session(self, user_id: int, vo: dict) -> None:
+        key = self._session_index_key(user_id)
+        ttl = get_settings().chat_context_ttl
+        pipe = self._r.pipeline()
+        pipe.hset(key, vo["session_id"], json.dumps(vo, ensure_ascii=False))
+        pipe.expire(key, ttl)
+        _guard(pipe.execute)
+
+    def get_session(self, user_id: int, session_id: str) -> dict | None:
+        raw = _guard(self._r.hget, self._session_index_key(user_id), session_id)
+        return json.loads(raw) if raw else None
+
+    def list_sessions(self, user_id: int) -> list[dict]:
+        raw = _guard(self._r.hgetall, self._session_index_key(user_id))
+        items = [json.loads(v) for v in (raw or {}).values()]
+        return sorted(items, key=lambda x: x.get("created_at") or "", reverse=True)
+
+    def delete_session(self, user_id: int, session_id: str) -> None:
+        pipe = self._r.pipeline()
+        pipe.hdel(self._session_index_key(user_id), session_id)
+        pipe.delete(_CTX_KEY.format(user_id=user_id, session_id=session_id))
+        _guard(pipe.execute)
+
+    # --- 多轮上下文（X-21）：session_id 为字符串业务 ID（uuid[:12]） ---
+    def get_context(self, session_id: str, user_id: int) -> list[MessageVO]:
         key = _CTX_KEY.format(user_id=user_id, session_id=session_id)
         raw = _guard(self._r.get, key)
         if not raw:
             return []
         return [MessageVO.model_validate(m) for m in json.loads(raw)]
 
-    def append_context(self, session_id: int, user_id: int, msg: MessageVO, max_turns: int = 5) -> None:
+    def append_context(self, session_id: str, user_id: int, msg: MessageVO, max_turns: int = 5) -> None:
         key = _CTX_KEY.format(user_id=user_id, session_id=session_id)
         raw = _guard(self._r.get, key)
         items = json.loads(raw) if raw else []
@@ -97,7 +125,7 @@ class RedisCacheRepository:
         ttl = get_settings().chat_context_ttl
         _guard(self._r.setex, key, ttl, json.dumps(items, ensure_ascii=False))
 
-    def clear_context(self, session_id: int, user_id: int) -> None:
+    def clear_context(self, session_id: str, user_id: int) -> None:
         _guard(self._r.delete, _CTX_KEY.format(user_id=user_id, session_id=session_id))
 
     # --- 限流（U-16） ---

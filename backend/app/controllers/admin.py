@@ -97,6 +97,25 @@ async def list_posts(principal: Principal = Depends(require_perm("perm:user:mana
     return ok([{"post_code": r["post_code"], "post_name": r["post_name"] or r["post_code"]} for r in rows])
 
 
+@router.get("/posts/{post_code}/tools")
+async def post_tools(post_code: str, principal: Principal = Depends(require_perm("perm:user:manage")),
+                     sys=Depends(get_sys_session)):
+    """岗位默认可用工具清单（T-33）：sys_post_tool JOIN sys_tool_registry。"""
+    from sqlalchemy import text
+    rows = await run_sync(lambda: sys.execute(text(
+        "SELECT t.tool_name, t.tool_name_cn, pt.is_default "
+        "FROM sys_post_tool pt JOIN sys_tool_registry t ON t.id = pt.tool_id "
+        "WHERE pt.post_code = :pc AND pt.is_deleted = 0 AND pt.status = 1 AND t.is_deleted = 0 "
+        "ORDER BY t.tool_name"
+    ), {"pc": post_code}).mappings().all())
+    return ok({
+        "post_code": post_code,
+        "tool_names": [r["tool_name"] for r in rows],
+        "tools": [{"tool_name": r["tool_name"], "tool_name_cn": r["tool_name_cn"],
+                   "is_default": bool(r["is_default"])} for r in rows],
+    })
+
+
 @router.post("/users")
 async def create_user(payload: dict,
                       principal: Principal = Depends(require_perm("perm:user:manage")),

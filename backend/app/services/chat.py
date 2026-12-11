@@ -29,7 +29,7 @@ class Orchestrator:
         self._graph = graph
         self._scope = scope_resolver
 
-    async def run(self, principal: Principal, session_id: int, content: str) -> OrchestrationResult:
+    async def run(self, principal: Principal, session_id: str, content: str) -> OrchestrationResult:
         scope = await self._scope.resolve_async(principal.user_id) if self._scope else None
         state = {
             "trace_id": principal.trace_id or "-", "session_id": session_id,
@@ -53,15 +53,38 @@ class ChatService(IChatService):
     async def create_session(self, principal: Principal, title: str | None) -> SessionVO:
         from datetime import datetime
         sid = uuid.uuid4().hex[:12]
-        return SessionVO(session_id=sid, title=title,
-                         created_at=datetime.now().isoformat(timespec="seconds"),
-                         status="active", message_count=0)
+        vo = SessionVO(session_id=sid, title=title,
+                       created_at=datetime.now().isoformat(timespec="seconds"),
+                       status="active", message_count=0)
+        if self._cache is not None:
+            self._cache.save_session(principal.user_id, vo.model_dump())
+        return vo
 
     async def list_sessions(self, principal: Principal, page: PageQuery) -> Page[SessionVO]:
-        # 一期会话元数据在 Redis（A5 不落 MySQL 逐轮对话）；以 session_id 列表返回。
-        return Page[SessionVO](items=[], total=0, page=page.page, page_size=page.page_size)
+        # 一期会话元数据在 Redis（A5 不落 MySQL 逐轮对话）。
+        rows = self._cache.list_sessions(principal.user_id) if self._cache is not None else []
+        vos = [SessionVO.model_validate(r) for r in rows]
+        total = len(vos)
+        start = (page.page - 1) * page.page_size
+        return Page[SessionVO](items=vos[start:start + page.page_size], total=total,
+                               page=page.page, page_size=page.page_size)
 
-    async def send(self, principal: Principal, session_id: int, content: str) -> AsyncIterator[SSEFrame]:
+    async def get_session(self, principal: Principal, session_id: str) -> SessionVO | None:
+        if self._cache is None:
+            return None
+        row = self._cache.get_session(principal.user_id, session_id)
+        return SessionVO.model_validate(row) if row else None
+
+    async def delete_session(self, principal: Principal, session_id: str) -> bool:
+        if self._cache is None:
+            return False
+        row = self._cache.get_session(principal.user_id, session_id)
+        if not row:
+            return False
+        self._cache.delete_session(principal.user_id, session_id)
+        return True
+
+    async def send(self, principal: Principal, session_id: str, content: str) -> AsyncIterator[SSEFrame]:
         """SSE 流式主入口：meta → delta（分块）→ done（含 sources），全程审计。"""
         result = await self._orch.run(principal, session_id, content)
         yield SSEFrame(event="meta", data={"message_id": result.message_id, "trace_id": principal.trace_id})
@@ -70,6 +93,19 @@ class ChatService(IChatService):
         for i in range(0, len(text), step):
             yield SSEFrame(event="delta", data={"content": text[i:i + step]})
             await __import__("asyncio").sleep(0)
+        # 写入多轮上下文（X-21）：必须在 done 帧前完成，SSE 客户端读完 done 即断开。
+        if self._cache is not None:
+            from datetime import datetime
+            now = datetime.now().isoformat(timespec="seconds")
+            self._cache.append_context(session_id, principal.user_id, MessageVO(
+                message_id=uuid.uuid4().hex, session_id=session_id, role="user",
+                content=content, created_at=now,
+            ))
+            self._cache.append_context(session_id, principal.user_id, MessageVO(
+                message_id=result.message_id, session_id=session_id, role="assistant",
+                content=text, created_at=now,
+                sources=[s.model_dump() for s in result.sources],
+            ))
         yield SSEFrame(event="done", data={
             "message_id": result.message_id,
             "sources": [s.model_dump() for s in result.sources],
@@ -82,13 +118,25 @@ class ChatService(IChatService):
             trace_id=principal.trace_id,
         ))
 
-    async def send_sync(self, principal: Principal, session_id: int, content: str) -> OrchestrationResult:
+    async def send_sync(self, principal: Principal, session_id: str, content: str) -> OrchestrationResult:
         """M03-05 同步接口（测试/Mock 用）。"""
         result = await self._orch.run(principal, session_id, content)
+        if self._cache is not None:
+            from datetime import datetime
+            now = datetime.now().isoformat(timespec="seconds")
+            self._cache.append_context(session_id, principal.user_id, MessageVO(
+                message_id=uuid.uuid4().hex, session_id=session_id, role="user",
+                content=content, created_at=now,
+            ))
+            self._cache.append_context(session_id, principal.user_id, MessageVO(
+                message_id=result.message_id, session_id=session_id, role="assistant",
+                content=result.answer, created_at=now,
+                sources=[s.model_dump() for s in result.sources],
+            ))
         return result
 
-    async def history(self, principal: Principal, session_id: int) -> list[MessageVO]:
-        return self._cache.get_context(int(session_id), principal.user_id)
+    async def history(self, principal: Principal, session_id: str) -> list[MessageVO]:
+        return self._cache.get_context(session_id, principal.user_id)
 
 
 __all__ = ["ChatService", "Orchestrator"]

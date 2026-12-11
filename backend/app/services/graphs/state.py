@@ -12,7 +12,7 @@ from app.contracts.dto import Citation, MessageVO, QueryResult
 
 class ChatState(TypedDict, total=False):
     trace_id: str
-    session_id: int
+    session_id: str
     user_content: str
     history: list[MessageVO]
     intent_type: str

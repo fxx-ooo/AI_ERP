@@ -392,6 +392,36 @@ class ConfigRepository(BaseRepository[SysRuntimeConfig]):
             stmt = stmt.where(SysSensitiveWord.enabled == 1)
         return list(self.session.scalars(stmt).all())
 
+    # --- 敏感词 CRUD（M11 配置管理：前端按 id 删/改，业务唯一键 word）---
+    def get_sensitive_word(self, word_id: int):
+        return self.session.scalar(
+            select(SysSensitiveWord).where(
+                SysSensitiveWord.id == word_id, SysSensitiveWord.is_deleted == 0
+            )
+        )
+
+    def add_sensitive_word(self, *, word: str, category: str = "scope",
+                           action: str = "block", match_type: str = "contains",
+                           enabled: int = 1, remark: str | None = None, actor=None):
+        entity = SysSensitiveWord(word=word, category=category, action=action,
+                                  match_type=match_type, enabled=enabled, remark=remark)
+        return self.insert(entity, actor=actor)
+
+    def update_sensitive_word(self, word_id: int, fields: dict, actor=None):
+        row = self.get_sensitive_word(word_id)
+        if not row:
+            return None
+        for k in ("word", "category", "action", "match_type", "enabled", "remark"):
+            if k in fields and fields[k] is not None:
+                setattr(row, k, fields[k])
+        return self.update(row, actor=actor)
+
+    def delete_sensitive_word(self, word_id: int, actor=None):
+        row = self.get_sensitive_word(word_id)
+        if not row:
+            return None
+        return self.soft_delete(row, actor=actor)
+
 
 class FeedbackRepository(BaseRepository[SysUserFeedback]):
     SORTABLE_COLUMNS = frozenset({"id", "message_id", "created_at"})

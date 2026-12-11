@@ -104,8 +104,74 @@ async def runtime_config(group: str | None = None, principal: Principal = Depend
                 "cfg_group": r.cfg_group} for r in rows])
 
 
+@router.put("/admin/config/runtime/{cfg_key}")
+async def update_runtime(cfg_key: str, payload: dict,
+                         principal: Principal = Depends(require_perm("perm:config:manage")),
+                         sys=Depends(get_sys_session)):
+    """修改运行时配置值；is_secret=1 的配置禁止明文写入，只接受环境变量引用键。"""
+    repo = make_config_repo(sys)
+    row = await run_sync(repo.get_by_key, cfg_key)
+    if not row:
+        from app.contracts.errors import NotFoundError, ErrorCode
+        raise NotFoundError(ErrorCode.RESOURCE_NOT_FOUND)
+    value = payload.get("cfg_value")
+    if value is None:
+        from app.contracts.errors import ValidationError, ErrorCode
+        raise ValidationError(ErrorCode.PARAM_INVALID, details={"cfg_value": "required"})
+    row.cfg_value = str(value)
+    await run_sync(repo.update, row, actor=principal.username)
+    await run_sync(repo.commit)
+    return ok({"cfg_key": cfg_key, "cfg_value": "***" if row.is_secret else row.cfg_value})
+
+
 @router.get("/admin/config/sensitive-words")
 async def sensitive_words(principal: Principal = Depends(require_perm("perm:config:manage")),
                           sys=Depends(get_sys_session)):
     rows = await run_sync(make_config_repo(sys).list_sensitive_words)
-    return ok([{"word": r.word, "category": r.category, "action": r.action} for r in rows])
+    return ok([{"id": r.id, "word": r.word, "category": r.category,
+                "action": r.action, "match_type": r.match_type, "enabled": r.enabled} for r in rows])
+
+
+@router.post("/admin/config/sensitive-words")
+async def add_sensitive_word(payload: dict,
+                             principal: Principal = Depends(require_perm("perm:config:manage")),
+                             sys=Depends(get_sys_session)):
+    word = str(payload.get("word") or "").strip()
+    if not word:
+        from app.contracts.errors import ValidationError, ErrorCode
+        raise ValidationError(ErrorCode.PARAM_INVALID, details={"word": "required"})
+    repo = make_config_repo(sys)
+    row = await run_sync(repo.add_sensitive_word, word=word,
+                         category=payload.get("category") or "scope",
+                         action=payload.get("action") or "block",
+                         match_type=payload.get("match_type") or "contains",
+                         enabled=int(payload.get("enabled", 1)),
+                         remark=payload.get("remark"), actor=principal.username)
+    await run_sync(repo.commit)
+    return ok({"id": row.id, "word": row.word, "category": row.category, "action": row.action})
+
+
+@router.put("/admin/config/sensitive-words/{word_id}")
+async def update_sensitive_word(word_id: int, payload: dict,
+                                principal: Principal = Depends(require_perm("perm:config:manage")),
+                                sys=Depends(get_sys_session)):
+    repo = make_config_repo(sys)
+    row = await run_sync(repo.update_sensitive_word, word_id, payload, actor=principal.username)
+    if not row:
+        from app.contracts.errors import NotFoundError, ErrorCode
+        raise NotFoundError(ErrorCode.RESOURCE_NOT_FOUND)
+    await run_sync(repo.commit)
+    return ok({"id": row.id, "word": row.word, "updated": True})
+
+
+@router.delete("/admin/config/sensitive-words/{word_id}")
+async def delete_sensitive_word(word_id: int,
+                                principal: Principal = Depends(require_perm("perm:config:manage")),
+                                sys=Depends(get_sys_session)):
+    repo = make_config_repo(sys)
+    row = await run_sync(repo.delete_sensitive_word, word_id, actor=principal.username)
+    if not row:
+        from app.contracts.errors import NotFoundError, ErrorCode
+        raise NotFoundError(ErrorCode.RESOURCE_NOT_FOUND)
+    await run_sync(repo.commit)
+    return ok({"id": word_id, "deleted": True})
