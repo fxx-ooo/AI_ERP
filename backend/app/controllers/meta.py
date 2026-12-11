@@ -13,6 +13,34 @@ from app.controllers.common import ok
 
 router = APIRouter(prefix="/api/v1", tags=["M11/M12-元数据"])
 
+# 前端菜单目录（与 frontend/src/api/fixtures.js MENUS 同源；code/name/path/perm_code 为契约字段）。
+# 后端只负责按真实权限过滤，不修改前端路由结构。
+_MENU_CATALOG = [
+    {"code": "chat", "name": "对话工作台", "path": "/chat", "icon": "chat", "perm_code": "menu:chat", "children": []},
+    {"code": "tools", "name": "业务能力", "path": "/tools", "icon": "tools", "perm_code": "menu:tools", "children": []},
+    {"code": "write", "name": "操作审批", "path": "/write", "icon": "write", "perm_code": "menu:write", "children": []},
+    {"code": "kb", "name": "知识库管理", "path": "/kb", "icon": "kb", "perm_code": "menu:kb", "children": []},
+    {"code": "admin_users", "name": "用户与角色", "path": "/admin/users", "icon": "admin", "perm_code": "menu:admin", "children": []},
+    {"code": "admin_scopes", "name": "数据权限", "path": "/admin/scopes", "icon": "scope", "perm_code": "menu:admin", "children": []},
+    {"code": "audit", "name": "操作记录", "path": "/audit", "icon": "audit", "perm_code": "menu:audit", "children": []},
+    {"code": "ops", "name": "数据维护", "path": "/ops", "icon": "ops", "perm_code": "menu:ops", "children": []},
+    {"code": "config", "name": "系统配置", "path": "/config", "icon": "config", "perm_code": "menu:ops", "children": []},
+    {"code": "demo", "name": "操作指引", "path": "/demo", "icon": "demo", "perm_code": "menu:chat", "children": []},
+]
+
+# 页面菜单码 ← 后端真实权限码的映射（服务端可信派生，前端无法自行构造）。
+# 基础页面所有登录用户可见；管理类页面需具备对应后端权限码才派生。
+_MENU_PERM_RULES = {
+    "menu:chat": None,   # None = 所有登录用户
+    "menu:tools": None,
+    "menu:write": None,
+    "menu:demo": None,
+    "menu:kb": "perm:kb:manage",
+    "menu:admin": "perm:user:manage",
+    "menu:audit": "perm:audit:view",
+    "menu:ops": "perm:index:manage",
+}
+
 
 @router.get("/meta/enums")
 async def enums(principal: Principal = Depends(current_principal)):
@@ -21,20 +49,39 @@ async def enums(principal: Principal = Depends(current_principal)):
 
 @router.get("/meta/menu")
 async def menu(principal: Principal = Depends(current_principal)):
-    # U-03：按 12 模块出权限点到页面/接口，不细化到按钮。
-    modules = ["auth", "admin", "chat", "tools", "write", "kb", "index", "erp", "audit", "config", "meta"]
-    user_perms = set(principal.perm_codes or [])
-    items = []
-    for m in modules:
-        codes = [p for p in user_perms if p.startswith(f"perm:") and m in p]
-        items.append({"module": m, "perms": codes, "visible": bool(codes) or m in ("auth", "chat", "meta")})
-    return ok(items)
+    """前端菜单契约：{menus:[{code,name,path,...}], perm_codes:[...]}。
+
+    perm_codes 由后端真实权限码 + 服务端派生的 menu:* 页面码组成；
+    menus 按页面码过滤。前端路由守卫与左侧导航均消费此结构（与 mock 同源）。
+    """
+    real_perms = list(principal.perm_codes or [])
+    have = set(real_perms)
+    menu_codes = [
+        code for code, need in _MENU_PERM_RULES.items()
+        if need is None or need in have
+    ]
+    perm_codes = list(dict.fromkeys(real_perms + menu_codes))
+    menus = [m for m in _MENU_CATALOG if m["perm_code"] in menu_codes]
+    return ok({"menus": menus, "perm_codes": perm_codes})
 
 
 @router.get("/meta/health")
 async def health():
     from app.contracts.enums import Domain
     return ok({"status": "ok", "service": "aierp-agent"})
+
+
+@router.get("/meta/openapi")
+async def openapi_schema():
+    """返回后端 OpenAPI 摘要（前端配置页展示接口清单入口）。"""
+    from app.main import app as _app
+    schema = _app.openapi()
+    return ok({
+        "title": schema.get("info", {}).get("title", ""),
+        "version": schema.get("info", {}).get("version", ""),
+        "paths": len(schema.get("paths", {})),
+        "docs_url": "/docs",
+    })
 
 
 @router.get("/meta/demo-script")

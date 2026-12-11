@@ -93,12 +93,21 @@ client.interceptors.response.use(
       }
       return Promise.reject(error)
     }
+    // 真实后端下部分列表接口返回裸数组，而页面统一按 {items,total} 信封消费（与 mock 同源）。
+    // 仅对标记 asList 的请求做归一化；mock 已返回信封、erpApi.dict 等裸数组接口不受影响。
+    if (res.config?.asList && Array.isArray(payload.data)) {
+      const items = payload.data
+      const page = Number(res.config.params?.page || 1)
+      const pageSize = Number(res.config.params?.page_size || items.length || 20)
+      return { items, total: items.length, page, page_size: pageSize, has_more: false }
+    }
     return payload.data
   },
   (error) => Promise.reject(new ApiError({ code: 7001, message: '网络请求失败，请检查服务是否启动', trace_id: '', http: 0 })),
 )
 
-const req = (method, url, { params, data, idemKey } = {}) => client.request({ method, url, params, data, idemKey })
+const req = (method, url, { params, data, idemKey, asList } = {}) =>
+  client.request({ method, url, params, data, idemKey, ...(asList ? { asList: true } : {}) })
 
 export const authApi = {
   captcha: () => req('get', '/auth/captcha'),
@@ -121,7 +130,7 @@ export const metaApi = {
 }
 
 export const chatApi = {
-  sessions: (params) => req('get', '/chat/sessions', { params }),
+  sessions: (params) => req('get', '/chat/sessions', { params, asList: true }),
   createSession: (data) => req('post', '/chat/sessions', { data }),
   session: (id) => req('get', `/chat/sessions/${id}`),
   deleteSession: (id) => req('delete', `/chat/sessions/${id}`),
@@ -181,7 +190,7 @@ export async function streamChat(payload, { onFrame, signal } = {}) {
 }
 
 export const toolsApi = {
-  list: (params) => req('get', '/tools', { params }),
+  list: (params) => req('get', '/tools', { params, asList: true }),
   detail: (name) => req('get', `/tools/${name}`),
   schema: (name) => req('get', `/tools/${name}/schema`),
   validate: (name, params) => req('post', `/tools/${name}/schema/validate`, { data: { params } }),
@@ -198,7 +207,7 @@ export const writeApi = {
   approve: (reqNo, result) => req('post', `/tools/write/approvals/${reqNo}`, { data: { req_no: reqNo, result } }),
   execute: (data, idemKey) => req('post', '/tools/write/execute', { data, idemKey }),
   reversal: (data, idemKey) => req('post', '/tools/write/reversal', { data, idemKey }),
-  list: (params) => req('get', '/tools/write/requests', { params }),
+  list: (params) => req('get', '/tools/write/requests', { params, asList: true }),
   detail: (reqNo) => req('get', `/tools/write/requests/${reqNo}`),
   cancel: (reqNo) => req('post', `/tools/write/requests/${reqNo}/cancel`),
 }
@@ -220,7 +229,7 @@ export const kbApi = {
 }
 
 export const opsApi = {
-  watermarks: (params) => req('get', '/admin/index/watermarks', { params }),
+  watermarks: (params) => req('get', '/admin/index/watermarks', { params, asList: true }),
   switch: (data) => req('post', '/admin/index/switch', { data }),
   rebuild: (data) => req('post', '/admin/index/rebuild', { data }),
   cacheStats: () => req('get', '/admin/index/cache/stats'),
@@ -233,31 +242,31 @@ export const erpApi = {
 }
 
 export const auditApi = {
-  logs: (params) => req('get', '/audit/logs', { params }),
+  logs: (params) => req('get', '/audit/logs', { params, asList: true }),
   detail: (id) => req('get', `/audit/logs/${id}`),
-  denyEvents: (params) => req('get', '/audit/deny-events', { params }),
+  denyEvents: (params) => req('get', '/audit/deny-events', { params, asList: true }),
   exportInit: (data) => req('post', '/audit/exports/init', { data }),
 }
 
 export const configApi = {
-  runtime: (params) => req('get', '/admin/config/runtime', { params }),
+  runtime: (params) => req('get', '/admin/config/runtime', { params, asList: true }),
   updateRuntime: (key, data) => req('put', `/admin/config/runtime/${key}`, { data }),
-  sensitiveWords: (params) => req('get', '/admin/config/sensitive-words', { params }),
+  sensitiveWords: (params) => req('get', '/admin/config/sensitive-words', { params, asList: true }),
   addSensitiveWord: (data) => req('post', '/admin/config/sensitive-words', { data }),
   updateSensitiveWord: (id, data) => req('put', `/admin/config/sensitive-words/${id}`, { data }),
   removeSensitiveWord: (id) => req('delete', `/admin/config/sensitive-words/${id}`),
 }
 
 export const adminApi = {
-  users: (params) => req('get', '/admin/users', { params }),
+  users: (params) => req('get', '/admin/users', { params, asList: true }),
   createUser: (data) => req('post', '/admin/users', { data }),
-  roles: (params) => req('get', '/admin/roles', { params }),
+  roles: (params) => req('get', '/admin/roles', { params, asList: true }),
   rolePermissions: (id) => req('get', `/admin/roles/${id}/permissions`),
   setRolePermissions: (id, data) => req('put', `/admin/roles/${id}/permissions`, { data }),
-  permissions: (params) => req('get', '/admin/permissions', { params }),
+  permissions: (params) => req('get', '/admin/permissions', { params, asList: true }),
   posts: (params) => req('get', '/admin/posts', { params }),
   postTools: (code) => req('get', `/admin/posts/${code}/tools`),
-  scopes: (params) => req('get', '/admin/data-scopes', { params }),
+  scopes: (params) => req('get', '/admin/data-scopes', { params, asList: true }),
   createScope: (data) => req('post', '/admin/data-scopes', { data }),
   updateScope: (id, data) => req('put', `/admin/data-scopes/${id}`, { data }),
   removeScope: (id) => req('delete', `/admin/data-scopes/${id}`),

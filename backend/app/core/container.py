@@ -51,7 +51,8 @@ def _make_embedding():
     slot = s.active_index_slot
     model = s.embedding_a_model if slot == "A" else s.embedding_b_model
     if s.embedding_base_url:
-        return EmbeddingClient(model=model)
+        # 用 .env 配置的超时（本地 CPU 跑 bge-m3 约 19s，默认 10s 会误判为数据源不可用）。
+        return EmbeddingClient(model=model, timeout_ms=s.embedding_timeout * 1000)
     return HashEmbeddingFallback()  # 离线确定性占位（仅管道/单测，不承诺语义）
 
 

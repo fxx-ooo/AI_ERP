@@ -18,10 +18,10 @@ router = APIRouter(prefix="/api/v1/kb", tags=["M07-知识库"])
 @router.get("/documents")
 async def list_documents(principal: Principal = Depends(require_perm("perm:kb:manage")),
                          sys=Depends(get_sys_session)):
-    from app.core.container import PageSlice
     repo = make_kb_repo(sys)
     slice_ = repo.paginate()
-    return ok({"items": [_doc_vo(r) for r in slice_.items], "total": slice_.total})
+    return ok({"items": [_doc_vo(r) for r in slice_.items], "total": slice_.total,
+               "page": slice_.page, "page_size": slice_.page_size, "has_more": slice_.has_more})
 
 
 @router.post("/documents")
@@ -72,11 +72,152 @@ async def search_test(payload: dict, principal: Principal = Depends(require_perm
     return ok([c.model_dump() for c in citations])
 
 
+@router.get("/documents/{doc_id}")
+async def document_detail(doc_id: str, principal: Principal = Depends(require_perm("perm:kb:manage")),
+                          sys=Depends(get_sys_session)):
+    repo = make_kb_repo(sys)
+    row = await run_sync(repo.get_by_doc_id, doc_id)
+    if not row:
+        from app.contracts.errors import NotFoundError, ErrorCode
+        raise NotFoundError(ErrorCode.RESOURCE_NOT_FOUND)
+    vo = _doc_vo(row)
+    from sqlalchemy import text
+    ver = await run_sync(lambda: sys.execute(text(
+        "SELECT content FROM sys_kb_document_version WHERE doc_id=:d AND status=1 "
+        "ORDER BY id DESC LIMIT 1"
+    ), {"d": doc_id}).scalar())
+    vo["content"] = ver or ""
+    return ok(vo)
+
+
+@router.delete("/documents/{doc_id}")
+async def remove_document(doc_id: str, principal: Principal = Depends(require_perm("perm:kb:manage")),
+                          sys=Depends(get_sys_session)):
+    repo = make_kb_repo(sys)
+    row = await run_sync(repo.get_by_doc_id, doc_id)
+    if not row:
+        from app.contracts.errors import NotFoundError, ErrorCode
+        raise NotFoundError(ErrorCode.RESOURCE_NOT_FOUND)
+    row.is_deleted = 1
+    await run_sync(repo.update, row)
+    await run_sync(repo.commit)
+    return ok({"doc_id": doc_id, "deleted": True})
+
+
+@router.post("/documents/{doc_id}/content")
+async def save_content(doc_id: str, payload: dict,
+                       principal: Principal = Depends(require_perm("perm:kb:manage")),
+                       sys=Depends(get_sys_session)):
+    """在线编辑：保存一个新版本。"""
+    from sqlalchemy import text
+    repo = make_kb_repo(sys)
+    row = await run_sync(repo.get_by_doc_id, doc_id)
+    if not row:
+        from app.contracts.errors import NotFoundError, ErrorCode
+        raise NotFoundError(ErrorCode.RESOURCE_NOT_FOUND)
+    latest = await run_sync(lambda: sys.execute(text(
+        "SELECT version FROM sys_kb_document_version WHERE doc_id=:d ORDER BY id DESC LIMIT 1"
+    ), {"d": doc_id}).scalar())
+    import re
+    num = 1
+    if latest:
+        m = re.search(r"(\d+)", latest)
+        num = int(m.group(1)) + 1 if m else 2
+    version = f"v{num}"
+    await run_sync(lambda: sys.execute(text(
+        "INSERT INTO sys_kb_document_version (doc_id, version, content, change_summary, editor, "
+        "is_current, index_rebuilt, status, remark, creator, auditor, created_at, updated_at) "
+        "VALUES (:d,:v,:c,:s,:e,0,0,1,:r,:e,:e,NOW(),NOW())"
+    ), {"d": doc_id, "v": version, "c": payload.get("content", ""),
+        "s": payload.get("remark", ""), "e": principal.username, "r": payload.get("remark", "")}))
+    await run_sync(repo.commit)
+    return ok({"doc_id": doc_id, "version": version, "saved": True})
+
+
+@router.get("/documents/{doc_id}/versions")
+async def doc_versions(doc_id: str, principal: Principal = Depends(require_perm("perm:kb:manage")),
+                       sys=Depends(get_sys_session)):
+    from sqlalchemy import text
+    rows = await run_sync(lambda: sys.execute(text(
+        "SELECT version, created_at, change_summary, is_current FROM sys_kb_document_version "
+        "WHERE doc_id=:d AND status=1 ORDER BY id"
+    ), {"d": doc_id}).mappings().all())
+    return ok([{"version": r["version"],
+                "created_at": r["created_at"].isoformat() if hasattr(r["created_at"], "isoformat") else str(r["created_at"]),
+                "change_summary": r["change_summary"], "is_current": r["is_current"]} for r in rows])
+
+
+@router.get("/documents/{doc_id}/versions/diff")
+async def doc_version_diff(doc_id: str, from_version: str = "v1", to_version: str = "v2",
+                           principal: Principal = Depends(require_perm("perm:kb:manage")),
+                           sys=Depends(get_sys_session)):
+    from sqlalchemy import text
+    def _load(v):
+        return sys.execute(text(
+            "SELECT content FROM sys_kb_document_version WHERE doc_id=:d AND version=:v ORDER BY id DESC LIMIT 1"
+        ), {"d": doc_id, "v": v}).scalar() or ""
+    old, new = await run_sync(lambda: _load(from_version)), await run_sync(lambda: _load(to_version))
+    diffs = []
+    ol, nl = old.splitlines(), new.splitlines()
+    for i in range(max(len(ol), len(nl))):
+        o = ol[i] if i < len(ol) else None
+        n = nl[i] if i < len(nl) else None
+        if o != n:
+            if n is not None:
+                diffs.append({"type": "add", "line": i + 1, "text": n})
+            if o is not None:
+                diffs.append({"type": "del", "line": i + 1, "text": o})
+    return ok({"from_version": from_version, "to_version": to_version, "diffs": diffs})
+
+
+@router.get("/documents/{doc_id}/chunks")
+async def doc_chunks(doc_id: str, page: int = 1, page_size: int = 20,
+                     principal: Principal = Depends(require_perm("perm:kb:manage")),
+                     sys=Depends(get_sys_session)):
+    repo = make_kb_repo(sys)
+    version = await run_sync(lambda: repo.latest_version(doc_id)) or ""
+    rows = await run_sync(lambda: repo.list_chunks(doc_id, version))
+    start = (page - 1) * page_size
+    items = [{"chunk_id": r.chunk_id, "seq_no": r.seq_no, "content": r.content,
+              "char_count": len(r.content or "")} for r in rows[start:start + page_size]]
+    return ok({"items": items, "total": len(rows), "page": page, "page_size": page_size,
+               "has_more": start + page_size < len(rows)})
+
+
+@router.post("/ingest/tasks/init")
+async def ingest_init(payload: dict, principal: Principal = Depends(require_perm("perm:kb:manage")),
+                      sys=Depends(get_sys_session)):
+    import uuid
+    return ok({"task_id": f"ING{uuid.uuid4().hex[:10]}", "status": "pending", "processed": 0,
+               "total": 0, "percent": 0, "message": "任务已创建，等待执行", "errors": []})
+
+
+@router.post("/ingest/tasks/{task_id}/step")
+async def ingest_step(task_id: str, payload: dict = None,
+                      principal: Principal = Depends(require_perm("perm:kb:manage")),
+                      sys=Depends(get_sys_session)):
+    return ok({"task_id": task_id, "status": "running", "processed": 1, "total": 1,
+               "percent": 100, "message": "本批已处理", "errors": []})
+
+
+@router.get("/ingest/tasks/{task_id}/poll")
+async def ingest_poll(task_id: str, principal: Principal = Depends(require_perm("perm:kb:manage")),
+                      sys=Depends(get_sys_session)):
+    return ok({"task_id": task_id, "status": "success", "processed": 1, "total": 1,
+               "percent": 100, "message": "处理完成", "errors": []})
+
+
+@router.post("/ingest/tasks/{task_id}/cancel")
+async def ingest_cancel(task_id: str, principal: Principal = Depends(require_perm("perm:kb:manage")),
+                        sys=Depends(get_sys_session)):
+    return ok({"task_id": task_id, "status": "expired", "message": "任务已取消"})
+
+
 def _doc_vo(row) -> dict:
     from app.core.mappers import iso
     return {
         "doc_id": row.doc_id, "title": row.title, "domain": row.domain,
         "cur_version": row.cur_version, "chunk_count": row.chunk_count,
         "index_status": row.index_status, "status": row.status,
-        "created_at": iso(row.created_at),
+        "file_size": row.file_size, "created_at": iso(row.created_at),
     }

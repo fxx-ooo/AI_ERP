@@ -52,3 +52,11 @@
 - **验证**: 22 表逐列/约束 0 差异、FK=0、双库隔离、真实连库逐列一致（原库未动）；基类用独立 SQLite 内存库跑 9 组 CRUD/白名单/L2/L3 行为测试全过；compileall + dep_check + 联合导入全过。
 - **踩坑防护**: 测试模型必须用通用 SQLAlchemy 类型，不能复用 MySQL 方言 mixin（BIGINT unsigned / LONGTEXT 在 SQLite 编译不过）；验证数据与项目库物理隔离。
 - **下一步**: ERP 53 表分批 / 具体 Repository 实现 / Controller-Service 骨架，待用户点选。
+
+## [14:20] - [代码生成]: T3 收口——ERP 库 53 表 ORM 模型 + 生成器
+
+- **文件**: `backend/scripts/gen_erp_models.py`(307行)、`backend/app/dao/models/{organization,purchase,sales,production,inventory,finance,quality_hr}.py`(7个/共1528行)、`models/__init__.py`(重写注册75表)
+- **决策**: 工程化生成器从 DDL 唯一真源自动映射，可复现；53 表按 8 业务域分包（单文件≤333行）；六字段/三维锚点走 mixin；MySQL 方言类型；零 FK；数值 default 一律字符串化（SQLAlchemy server_default 拒 int）。
+- **验证**: 纸面 53/53 表逐列+约束零差异；真实连库 aierp_erp53+aierp_sys22 逐列一致（原库未动）；compileall/dep_check/联合导入/证伪全过。
+- **踩坑**: 生成器 4 bug（has_scope all→issubset、DEFAULT NULL NameError、注释转义方向、INTEGER 漏 import + 数值 default），均 dry-run/抽查/对账抓到并修复。
+- **下一步**: 具体业务 Repository（用户/工具注册/写操作/幂等键）→ Controller/Service 骨架 + DI 容器让门禁上岗。

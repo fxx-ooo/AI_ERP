@@ -40,25 +40,8 @@ class AuthService(IAuthService):
         self._cache = cache_repo
         self._resolver = principal_resolver
 
-    def _simple_login(self, username, password, captcha, captcha_token) -> TokenPair:
-        # 验证码（X-22 始终需要，U-19）：先校验一次性答案。
-        if captcha_token:
-            if not self._cache.verify_captcha(captcha_token, captcha or ""):
-                raise ValidationError(ErrorCode.PARAM_INVALID, details={"captcha": "invalid"})
-        user = self._users.get_by_username(username)
-        if not user:
-            raise AuthError(ErrorCode.NOT_AUTHENTICATED)
-        if user.lock_until and user.lock_until > datetime.now(timezone.utc).replace(tzinfo=None):
-            raise AuthError(ErrorCode.ACCOUNT_LOCKED, details={"lock_until": user.lock_until.isoformat()})
-        if user.status == 0:
-            raise AuthError(ErrorCode.NOT_AUTHENTICATED)
-        if not verify_password(password, user.pwd_hash):
-            count, _ = self._users.incr_fail_count(user.id)
-            self._users.commit()  # 失败计数/锁定必须持久化（T-09）
-            raise AuthError(ErrorCode.NOT_AUTHENTICATED, details={"fail_count": count})
-        self._users.reset_fail_count(user.id)
-        self._users.record_login(user.id, ip=None, ua=None)
-
+    def _issue_token(self, user) -> TokenPair:
+        """签发 TokenPair + 落会话：账号登录与演示登录共用，保证会话均可被校验/登出。"""
         roles = self._users.roles_of(user.id)
         perms = self._users.perm_codes_of(user.id)
         jti = new_jti()
@@ -79,8 +62,49 @@ class AuthService(IAuthService):
             must_change_pwd=bool(user.must_change_pwd),
         )
 
+    def _simple_login(self, username, password, captcha, captcha_token) -> TokenPair:
+        # 验证码（X-22 始终需要，U-19）：先校验一次性答案。
+        if captcha_token:
+            if not self._cache.verify_captcha(captcha_token, captcha or ""):
+                raise ValidationError(ErrorCode.PARAM_INVALID, details={"captcha": "invalid"})
+        user = self._users.get_by_username(username)
+        if not user:
+            raise AuthError(ErrorCode.NOT_AUTHENTICATED)
+        if user.lock_until and user.lock_until > datetime.now(timezone.utc).replace(tzinfo=None):
+            raise AuthError(ErrorCode.ACCOUNT_LOCKED, details={"lock_until": user.lock_until.isoformat()})
+        if user.status == 0:
+            raise AuthError(ErrorCode.NOT_AUTHENTICATED)
+        if not verify_password(password, user.pwd_hash):
+            count, _ = self._users.incr_fail_count(user.id)
+            self._users.commit()  # 失败计数/锁定必须持久化（T-09）
+            raise AuthError(ErrorCode.NOT_AUTHENTICATED, details={"fail_count": count})
+        self._users.reset_fail_count(user.id)
+        self._users.record_login(user.id, ip=None, ua=None)
+        return self._issue_token(user)
+
+    def _demo_login(self, username) -> TokenPair:
+        """演示账号一键进入（前端「快速体验」）：仅白名单账号、免密码/验证码。
+
+        一期内部演示约定（R-03 无外网入口）；白名单外的账号一律拒绝，
+        避免此处成为绕过账号密码的通用后门。签发的 Token 与正常登录同权，
+        同样写会话表、可被登出/超时/改密失效（D-01 服务端可信原则一致）。
+        """
+        demo_accounts = {"chenlx", "liujg", "zhouxf", "zhaomin", "wugf", "sunli"}
+        if username not in demo_accounts:
+            raise AuthError(ErrorCode.NOT_AUTHENTICATED)
+        user = self._users.get_by_username(username)
+        if not user or user.status == 0:
+            raise AuthError(ErrorCode.NOT_AUTHENTICATED)
+        if user.lock_until and user.lock_until > datetime.now(timezone.utc).replace(tzinfo=None):
+            raise AuthError(ErrorCode.ACCOUNT_LOCKED, details={"lock_until": user.lock_until.isoformat()})
+        self._users.record_login(user.id, ip=None, ua=None)
+        return self._issue_token(user)
+
     async def login(self, username, password, captcha, captcha_token="") -> TokenPair:
         return await run_sync(self._simple_login, username, password, captcha, captcha_token)
+
+    async def demo_login(self, username) -> TokenPair:
+        return await run_sync(self._demo_login, username)
 
     async def logout(self, principal: Principal) -> None:
         def _out():

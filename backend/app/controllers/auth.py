@@ -29,6 +29,20 @@ async def captcha(sys=Depends(get_sys_session)):
     return _ok({"captcha_id": token, "image": image})
 
 
+@router.get("/captcha")
+async def captcha_get(sys=Depends(get_sys_session)):
+    """前端刷新验证码走 GET（08 契约），与 POST 同源同行为。"""
+    token, image = build_captcha()
+    return _ok({"captcha_id": token, "image": image, "expire_in": 300})
+
+
+@router.post("/login/demo")
+async def login_demo(payload: dict, sys=Depends(get_sys_session)):
+    """演示账号一键进入（前端「快速体验」白名单，免密码/验证码）。"""
+    pair: TokenPair = await build_auth_service(sys).demo_login(payload.get("username", ""))
+    return _ok(pair.model_dump())
+
+
 @router.post("/register")
 async def register(payload: dict, sys=Depends(get_sys_session)):
     """M01-01 用户注册（免审批）：最小化实现，用户名/密码校验后建用户。"""

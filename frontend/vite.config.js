@@ -2,6 +2,11 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
 
+// 端口与后端代理目标支持环境变量覆盖：本机 8000/5173 被其他项目占用时，
+// 用 VITE_PORT / VITE_API_TARGET 指到独立端口，不改默认行为（默认仍 5173→8000）。
+const port = Number(process.env.VITE_PORT || 5173)
+const apiTarget = process.env.VITE_API_TARGET || 'http://127.0.0.1:8000'
+
 export default defineConfig({
   plugins: [vue()],
   resolve: {
@@ -10,12 +15,12 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port,
     strictPort: false,
-    // 真实后端就绪后，把 VITE_API_MODE 设为 http，由这里代理到 FastAPI。
+    // 配合 VITE_API_MODE=http，把 /api 代理到真实 FastAPI 后端。
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8000',
+        target: apiTarget,
         changeOrigin: false,
       },
     },
