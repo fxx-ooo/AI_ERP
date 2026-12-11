@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { opsApi, ApiError } from '@/api/http.js'
 import { useAsync } from '@/composables/useAsync.js'
 import DataTable from '@/components/DataTable.vue'
@@ -30,8 +30,14 @@ const clearCache = async () => {
   await action(() => opsApi.clearCache({ prefix: 'emb' }), '缓存已清理。')
 }
 
-const DOMAIN_LABELS = { purchase: '采购', inventory: '库存', production: '生产', sales: '销售' }
+const DOMAIN_LABELS = {
+  purchase: '采购', inventory: '库存', stock: '库存', production: '生产',
+  workorder: '生产', sales: '销售', sale: '销售', finance: '财务', hr: '人事',
+}
 const domainLabel = (v) => DOMAIN_LABELS[v] || v
+
+// 域清单从真实水位数据派生（去重），不再硬编码，避免真实库域名与前端写死值错位
+const domains = computed(() => [...new Set((watermarks.data.value?.items || []).map((w) => w.domain))])
 
 onMounted(() => { watermarks.run(); cache.run() })
 </script>
@@ -53,11 +59,11 @@ onMounted(() => { watermarks.run(); cache.run() })
           <div class="panel__body">
             <p class="receipt__label">切换与重建</p>
             <div class="inline-row">
-              <button v-for="d in ['purchase', 'inventory', 'production']" :key="d" type="button" class="btn btn--quiet btn--sm" :disabled="busy" @click="switchSlot(d)">切换{{ domainLabel(d) }}索引</button>
+              <button v-for="d in domains" :key="d" type="button" class="btn btn--quiet btn--sm" :disabled="busy" @click="switchSlot(d)">切换{{ domainLabel(d) }}索引</button>
             </div>
-            <p class="small muted" style="margin-top: 8px">选择「库存」可以看到数据未同步时的拦截提示。</p>
+            <p class="small muted" style="margin-top: 8px">B 槽待同步条数 &gt; 0 时切换会被门禁拦截；先重建追平再切换。</p>
             <div class="inline-row" style="margin-top: 8px">
-              <button v-for="d in ['purchase', 'inventory']" :key="'r' + d" type="button" class="prompt-chip" @click="rebuild(d)">重建{{ domainLabel(d) }}索引</button>
+              <button v-for="d in domains" :key="'r' + d" type="button" class="prompt-chip" @click="rebuild(d)">重建{{ domainLabel(d) }}索引</button>
             </div>
           </div>
         </div>

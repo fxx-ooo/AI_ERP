@@ -419,7 +419,14 @@ function dispatch(method, path, body, params, config) {
   }
   if (p === '/audit/deny-events') return ok(page(state.auditLogs.filter((l) => l.result === 'deny' || l.event_type === 'deny'), q))
   if (/^\/audit\/logs\/\d+$/.test(p)) return ok(state.auditLogs.find((l) => String(l.id) === p.split('/')[3]) || null)
-  if (p === '/audit/exports/init') return ok({ task_id: nextId('task'), status: 'pending' })
+  if (p === '/audit/exports/init') {
+    const fmt = (body && body.format) || 'csv'
+    const tid = 'audit-export-' + nextId('task')
+    return ok({ task_id: tid, status: 'done', format: fmt, row_count: state.auditLogs.length,
+      filename: tid + '.' + fmt, download_url: '/api/v1/audit/exports/' + tid + '/download',
+      created_at: nowIso() })
+  }
+  if (p.includes('/audit/exports/') && p.endsWith('/download')) return ok({ mock: true, filename: 'audit-export.csv' })
 
   // ---- M11 配置与敏感词 ----
   if (p === '/admin/config/runtime') return ok(page(q.cfg_group ? RUNTIME_CONFIG.filter((c) => c.cfg_group === q.cfg_group) : RUNTIME_CONFIG, q))

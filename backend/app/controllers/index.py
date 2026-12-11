@@ -27,34 +27,51 @@ async def watermarks(principal: Principal = Depends(require_perm("perm:index:man
     from app.core.container import make_watermark_repo
     from app.core.async_bridge import run_sync
     repo = make_watermark_repo(sys)
-    domains = await run_sync(lambda: sorted({r.domain for r in repo.list_all()}))
-    svc = _svc(sys)
-    items = [await svc.status(d) for d in domains]
-    return ok([i.model_dump() for i in items])
+    rows = await run_sync(repo.list_all)
+    # 每域 A/B 两行都返回（与 mock 契约一致）：前端需看到 B 槽 pending/switch
+    # 判定切换门禁，只回活跃槽会让「未追平拦截」提示永远不出现。
+    items = []
+    for r in sorted(rows, key=lambda x: (x.domain, x.index_slot)):
+        items.append({
+            "domain": r.domain, "index_slot": r.index_slot,
+            "embedding_model": r.embedding_model, "collection_name": r.collection_name,
+            "watermark": r.watermark,
+            "last_synced_at": r.last_synced_at.isoformat() if r.last_synced_at else None,
+            "pending_count": r.pending_count, "is_active": bool(r.is_active),
+            "switch_allowed": bool(r.switch_allowed),
+            "last_switch_at": r.last_switch_at.isoformat() if r.last_switch_at else None,
+        })
+    return ok(items)
 
 
 @router.post("/rebuild")
 async def rebuild(payload: dict, principal: Principal = Depends(require_perm("perm:index:manage")),
                   sys=Depends(get_sys_session)):
-    """索引重建受理（一期异步回执：真实重建由 scripts/seed_kb_vectors.py 离线执行）。
+    """真实按域重建：重算该域全部切片向量并 upsert 到目标槽，回写水位。
 
-    这里只做门禁校验（目标域合法）+ 生成受理编号并审计，避免同步重建阻塞请求；
-    与知识库摄取任务、审计导出的「受理回执」模式保持一致。
+    重建口径与 scripts/seed_kb_vectors.py 一致（同一 Embedding + collection 命名），
+    但在线执行并返回真实处理片数，不再是只发号码牌的受理回执。
     """
     from app.contracts.errors import ValidationError, ErrorCode
     from app.core.logging import get_trace_id
-    domain = payload.get("domain", "purchase")
+    domain = str(payload.get("domain") or "").strip()
     slot = payload.get("index_slot", "B")
     if not domain or slot not in ("A", "B"):
         raise ValidationError(ErrorCode.PARAM_INVALID, details={"domain": domain, "index_slot": slot})
-    task_id = f"rebuild-{domain}-{slot}-{principal.user_id}"
+    svc = _svc(sys)
+    try:
+        task = await svc.rebuild(principal, domain, slot)
+    except RuntimeError:
+        from app.contracts.errors import InternalError
+        raise InternalError(details={"reason": "rebuild deps unavailable"})
     await build_audit_service(sys).record(AuditEvent(
         user_id=principal.user_id, username=principal.username,
         event_type="index", action="rebuild", result="success",
-        request_summary=f"domain={domain} slot={slot}", trace_id=principal.trace_id,
+        request_summary=f"domain={domain} slot={slot} chunks={task.processed}",
+        trace_id=principal.trace_id,
     ))
-    return ok({"task_id": task_id, "domain": domain, "index_slot": slot,
-               "status": "accepted", "trace_id": get_trace_id() or "-"})
+    return ok({**task.model_dump(), "domain": domain, "index_slot": slot,
+               "trace_id": get_trace_id() or "-"})
 
 
 @router.post("/switch")

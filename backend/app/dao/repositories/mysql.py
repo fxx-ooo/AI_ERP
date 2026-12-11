@@ -294,6 +294,30 @@ class AuditRepository(BaseRepository[SysAuditLog]):
         })
         return self.insert(row)
 
+    EXPORT_COLUMNS = (
+        "id", "event_time", "username", "event_type", "action", "tool_name",
+        "target_type", "target_id", "result", "perm_layer", "deny_reason",
+        "response_ms", "trace_id", "request_summary",
+    )
+
+    def export_rows(self, filters: dict, limit: int = 10000) -> list[dict]:
+        """按过滤条件导出审计行（最多 limit 条），字段白名单固定，绑定参数。"""
+        allowed = set(self.EXPORT_COLUMNS)
+        stmt = self.base_stmt()
+        for key, value in (filters or {}).items():
+            if key in allowed and value not in (None, ""):
+                stmt = stmt.where(getattr(SysAuditLog, key) == value)
+        stmt = stmt.order_by(SysAuditLog.id.desc()).limit(limit)
+        rows = self.session.scalars(stmt).all()
+        out = []
+        for r in rows:
+            item = {}
+            for c in self.EXPORT_COLUMNS:
+                v = getattr(r, c, None)
+                item[c] = v.isoformat(sep=" ") if hasattr(v, "isoformat") else v
+            out.append(item)
+        return out
+
 
 class KbRepository(BaseRepository[SysKbDocument]):
     SORTABLE_COLUMNS = frozenset({"id", "doc_id", "domain", "created_at"})
@@ -314,6 +338,14 @@ class KbRepository(BaseRepository[SysKbDocument]):
                 SysKbChunk.doc_id == doc_id, SysKbChunk.version == version,
                 SysKbChunk.is_deleted == 0,
             )
+        ).all())
+
+    def list_chunks_by_domain(self, domain: str):
+        """按业务域取全部有效切片（M08 索引重建按域重算向量用）。"""
+        return list(self.session.scalars(
+            select(SysKbChunk).where(
+                SysKbChunk.domain == domain, SysKbChunk.is_deleted == 0,
+            ).order_by(SysKbChunk.doc_id, SysKbChunk.seq_no)
         ).all())
 
     def save_chunks(self, chunks: list[SysKbChunk]) -> None:
@@ -346,6 +378,16 @@ class KbRepository(BaseRepository[SysKbDocument]):
             .where(SysKbDocumentVersion.doc_id == doc_id)
             .order_by(SysKbDocumentVersion.created_at.desc())
             .limit(1)
+        )
+
+    def version_content(self, doc_id: str, version: str) -> str | None:
+        """读取指定版本正文（任务机切片用的真实语料，非编造）。"""
+        return self.session.scalar(
+            select(SysKbDocumentVersion.content).where(
+                SysKbDocumentVersion.doc_id == doc_id,
+                SysKbDocumentVersion.version == version,
+                SysKbDocumentVersion.status == 1,
+            ).order_by(SysKbDocumentVersion.id.desc()).limit(1)
         )
 
 

@@ -24,6 +24,7 @@ _QUERY_KEY = "emb:{slot}:{text_hash}"
 _CHUNK_KEY = "emb:chunk:{slot}:{chunk_id}"
 _CAPTCHA_KEY = "captcha:{token}"
 _RATE_KEY = "rate:{bucket}"
+_TASK_KEY = "task:{task_id}"
 
 
 def _client() -> redis_lib.Redis:
@@ -148,6 +149,26 @@ class RedisCacheRepository:
             _guard(self._r.delete, key)  # 校验后即删，一次性
             return True
         return False
+
+    # --- 长任务状态（KB 摄取 / 导出等服务共用）：JSON 快照 + TTL ---
+    def save_task(self, task_id: str, data: dict, ttl: int) -> None:
+        _guard(self._r.setex, _TASK_KEY.format(task_id=task_id), ttl,
+               json.dumps(data, ensure_ascii=False))
+
+    def get_task(self, task_id: str) -> dict | None:
+        raw = _guard(self._r.get, _TASK_KEY.format(task_id=task_id))
+        return json.loads(raw) if raw else None
+
+    def delete_task(self, task_id: str) -> None:
+        _guard(self._r.delete, _TASK_KEY.format(task_id=task_id))
+
+    def set_json(self, key: str, data: dict, ttl: int) -> None:
+        """通用 JSON 快照（导出清单等复用任务状态通道）。"""
+        _guard(self._r.setex, key, ttl, json.dumps(data, ensure_ascii=False))
+
+    def get_json(self, key: str) -> dict | None:
+        raw = _guard(self._r.get, key)
+        return json.loads(raw) if raw else None
 
     # --- 运维：按前缀清缓存（M08-05） ---
     def clear_prefix(self, prefix: str) -> int:

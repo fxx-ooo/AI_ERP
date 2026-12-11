@@ -246,6 +246,22 @@ export const auditApi = {
   detail: (id) => req('get', `/audit/logs/${id}`),
   denyEvents: (params) => req('get', '/audit/deny-events', { params, asList: true }),
   exportInit: (data) => req('post', '/audit/exports/init', { data }),
+  // 下载走 axios 带 Authorization header（后端鉴权从 header 读 token），绕开 JSON 解包
+  exportDownload: async (taskId) => {
+    const res = await client.get(`/audit/exports/${taskId}/download`, { responseType: 'blob' })
+    const blob = res.data
+    const disposition = res.headers['content-disposition'] || ''
+    const m = disposition.match(/filename="?([^";]+)"?/)
+    const filename = m ? m[1] : `audit-export-${taskId}.csv`
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  },
 }
 
 export const configApi = {

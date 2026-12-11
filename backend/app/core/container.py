@@ -205,6 +205,8 @@ def build_index_service(sys_session, audit):
     return IndexService(
         watermark_repo=make_watermark_repo(sys_session),
         cache_repo=_make_cache(), audit_service=audit,
+        kb_repo=make_kb_repo(sys_session),
+        vector_repo=_make_vector(), embedding=_make_embedding(),
     )
 
 

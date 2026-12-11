@@ -44,7 +44,35 @@ async def log_detail(log_id: int, principal: Principal = Depends(require_perm("p
 @router.post("/exports/init")
 async def export_init(payload: dict, principal: Principal = Depends(require_perm("perm:audit:view")),
                       sys=Depends(get_sys_session)):
-    """审计导出初始化（一期返回任务受理回执，文件生成走后续异步，不阻塞页面）。"""
-    import uuid
-    task_id = f"audit-export-{uuid.uuid4().hex[:12]}"
-    return ok({"task_id": task_id, "status": "accepted", "scope": payload.get("scope", "all")})
+    """真实导出：按过滤条件生成 CSV/JSON 文件并返回下载地址（不再发空头回执）。"""
+    from app.contracts.errors import ValidationError, ErrorCode
+    fmt = str(payload.get("format") or "csv").lower()
+    if fmt not in ("csv", "json"):
+        raise ValidationError(ErrorCode.PARAM_INVALID, details={"format": fmt})
+    filters = payload.get("filters") or {}
+    if not isinstance(filters, dict):
+        raise ValidationError(ErrorCode.PARAM_INVALID, details={"filters": "object required"})
+    result = await build_audit_service(sys).export(principal, fmt, filters)
+    return ok(result)
+
+
+@router.get("/exports/{task_id}/download")
+async def export_download(task_id: str,
+                          principal: Principal = Depends(require_perm("perm:audit:view"))):
+    """下载已生成的导出文件；文件名从任务元数据取，杜绝路径穿越。"""
+    from pathlib import Path
+    from fastapi.responses import FileResponse
+    from app.contracts.errors import NotFoundError, ErrorCode
+    from app.core.container import _make_cache
+    from app.core.config import get_settings
+    meta = _make_cache().get_json(f"audit:export:{task_id}")
+    if not meta:
+        raise NotFoundError(ErrorCode.RESOURCE_NOT_FOUND, details={"task_id": task_id})
+    base = Path(get_settings().export_dir)
+    if not base.is_absolute():
+        base = Path(__file__).resolve().parents[2] / base
+    path = base / meta["filename"]  # 文件名来自服务端元数据，非用户输入
+    if not path.is_file():
+        raise NotFoundError(ErrorCode.RESOURCE_NOT_FOUND, details={"file": "expired"})
+    media = "text/csv; charset=utf-8" if meta["format"] == "csv" else "application/json; charset=utf-8"
+    return FileResponse(path, media_type=media, filename=meta["filename"])

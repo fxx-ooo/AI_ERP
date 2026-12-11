@@ -13,6 +13,7 @@ const view = ref('all')
 const detail = ref(null)
 const actionError = ref(null)
 const notice = ref('')
+const exportTask = ref(null)
 
 const rows = computed(() => (view.value === 'deny' ? denies.data.value?.items : logs.data.value?.items) || [])
 const total = computed(() => (view.value === 'deny' ? denies.data.value?.total : logs.data.value?.total) || 0)
@@ -30,10 +31,18 @@ async function openDetail(row) {
 async function exportLogs() {
   actionError.value = null
   notice.value = ''
+  exportTask.value = null
   try {
     const t = await auditApi.exportInit({ format: 'csv', filters: { ...filters.value } })
-    notice.value = `导出任务已创建：${t.task_id}，完成后可下载。`
+    exportTask.value = t
+    notice.value = `导出完成：${t.row_count} 条记录（${t.filename}）。`
   } catch (e) { actionError.value = e instanceof ApiError ? e : new ApiError({ code: 7001, message: '导出失败' }) }
+}
+
+async function downloadExport() {
+  if (!exportTask.value) return
+  try { await auditApi.exportDownload(exportTask.value.task_id) }
+  catch (e) { actionError.value = e instanceof ApiError ? e : new ApiError({ code: 7001, message: '下载失败，任务可能已过期' }) }
 }
 
 const EVENT_LABELS = { query: '查询', write: '写入', deny: '拒绝', login: '登录', read: '查阅' }
@@ -50,6 +59,10 @@ onMounted(refresh)
 
     <StateBlock v-if="actionError" :error="actionError" style="margin-bottom: 16px" />
     <p v-if="notice" class="tag tag--ok" role="status" style="margin-bottom: 16px">{{ notice }}</p>
+    <div v-if="exportTask" class="inline-row" style="margin-bottom: 16px">
+      <button type="button" class="btn btn--sm" @click="downloadExport">下载导出文件（{{ exportTask.format?.toUpperCase() }}）</button>
+      <span class="small muted">任务 {{ exportTask.task_id }} · {{ exportTask.row_count }} 条 · 1 小时内有效</span>
+    </div>
 
     <section class="panel">
       <div class="panel__head">

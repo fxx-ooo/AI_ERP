@@ -66,10 +66,20 @@ def payload_title(filename: str | None) -> str:
 @router.post("/search/test")
 async def search_test(payload: dict, principal: Principal = Depends(require_perm("perm:kb:manage")),
                       sys=Depends(get_sys_session)):
-    kb = build_kb_service(sys)
+    """检索预览：兼容前端 query 与文档 question 两种入参，返回带正文的结构化命中。
+
+    出参 {hits,index_slot,elapsed_ms,cache_hit} 与 mock 契约对齐；
+    检索内核与 RAG 主链路共用（KbService._search），口径不漂移。
+    """
+    from app.contracts.errors import ValidationError, ErrorCode
+    question = str(payload.get("query") or payload.get("question") or "").strip()
+    if not question:
+        raise ValidationError(ErrorCode.PARAM_INVALID, details={"query": "required"})
     domain = payload.get("domain", "purchase")
-    citations = await kb.retrieve(principal, payload.get("question", ""), _index_ctx(principal.user_id, domain))
-    return ok([c.model_dump() for c in citations])
+    top_k = int(payload.get("top_k", 5) or 5)
+    kb = build_kb_service(sys)
+    result = await kb.retrieve_hits(principal, question, _index_ctx(principal.user_id, domain), top_k)
+    return ok(result)
 
 
 @router.get("/documents/{doc_id}")
@@ -157,17 +167,19 @@ async def doc_version_diff(doc_id: str, from_version: str = "v1", to_version: st
             "SELECT content FROM sys_kb_document_version WHERE doc_id=:d AND version=:v ORDER BY id DESC LIMIT 1"
         ), {"d": doc_id, "v": v}).scalar() or ""
     old, new = await run_sync(lambda: _load(from_version)), await run_sync(lambda: _load(to_version))
-    diffs = []
+    diff = []
     ol, nl = old.splitlines(), new.splitlines()
     for i in range(max(len(ol), len(nl))):
         o = ol[i] if i < len(ol) else None
         n = nl[i] if i < len(nl) else None
         if o != n:
             if n is not None:
-                diffs.append({"type": "add", "line": i + 1, "text": n})
+                diff.append({"type": "add", "line": i + 1, "text": n})
             if o is not None:
-                diffs.append({"type": "del", "line": i + 1, "text": o})
-    return ok({"from_version": from_version, "to_version": to_version, "diffs": diffs})
+                diff.append({"type": "del", "line": i + 1, "text": o})
+    # 契约对齐：前端与 mock 均读 `diff`，同时保留 `diffs` 兼容旧调用方。
+    return ok({"from_version": from_version, "to_version": to_version,
+               "diff": diff, "diffs": diff})
 
 
 @router.get("/documents/{doc_id}/chunks")
@@ -187,30 +199,41 @@ async def doc_chunks(doc_id: str, page: int = 1, page_size: int = 20,
 @router.post("/ingest/tasks/init")
 async def ingest_init(payload: dict, principal: Principal = Depends(require_perm("perm:kb:manage")),
                       sys=Depends(get_sys_session)):
-    import uuid
-    return ok({"task_id": f"ING{uuid.uuid4().hex[:10]}", "status": "pending", "processed": 0,
-               "total": 0, "percent": 0, "message": "任务已创建，等待执行", "errors": []})
+    """创建摄取任务：读真实正文切片后落 Redis 快照（pending）。"""
+    from app.contracts.errors import ValidationError, ErrorCode
+    doc_id = str(payload.get("doc_id") or "").strip()
+    if not doc_id:
+        raise ValidationError(ErrorCode.PARAM_INVALID, details={"doc_id": "required"})
+    kb = build_kb_service(sys)
+    domain = payload.get("domain") or "purchase"
+    task = await kb.ingest_init(principal, doc_id, int(payload.get("batch_size", 50) or 50),
+                                _index_ctx(principal.user_id, domain))
+    return ok(task.model_dump())
 
 
 @router.post("/ingest/tasks/{task_id}/step")
-async def ingest_step(task_id: str, payload: dict = None,
+async def ingest_step(task_id: str,
                       principal: Principal = Depends(require_perm("perm:kb:manage")),
                       sys=Depends(get_sys_session)):
-    return ok({"task_id": task_id, "status": "running", "processed": 1, "total": 1,
-               "percent": 100, "message": "本批已处理", "errors": []})
+    """执行一批：真实 Embedding + A 同步写 + B 异步补，游标推进。"""
+    task = await build_kb_service(sys).ingest_step(task_id)
+    return ok(task.model_dump())
 
 
 @router.get("/ingest/tasks/{task_id}/poll")
 async def ingest_poll(task_id: str, principal: Principal = Depends(require_perm("perm:kb:manage")),
                       sys=Depends(get_sys_session)):
-    return ok({"task_id": task_id, "status": "success", "processed": 1, "total": 1,
-               "percent": 100, "message": "处理完成", "errors": []})
+    """轮询任务真实进度（状态存 Redis，跨请求可续跑）。"""
+    task = await build_kb_service(sys).ingest_poll(task_id)
+    return ok(task.model_dump())
 
 
 @router.post("/ingest/tasks/{task_id}/cancel")
 async def ingest_cancel(task_id: str, principal: Principal = Depends(require_perm("perm:kb:manage")),
                         sys=Depends(get_sys_session)):
-    return ok({"task_id": task_id, "status": "expired", "message": "任务已取消"})
+    """取消任务：置 expired，未处理切片不再执行。"""
+    task = await build_kb_service(sys).ingest_cancel(task_id)
+    return ok(task.model_dump())
 
 
 def _doc_vo(row) -> dict:

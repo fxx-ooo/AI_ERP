@@ -122,6 +122,9 @@ class Settings(BaseModel):
         default_factory=lambda: _env("CELERY_BROKER_URL", "redis://localhost:6379/1")
     )
 
+    # 审计导出文件目录（相对项目 backend 根；T-17 导出落盘位置）
+    export_dir: str = Field(default_factory=lambda: _env("EXPORT_DIR", "exports"))
+
     # 写操作
     write_confirm_ttl: int = Field(default_factory=lambda: _env_int("WRITE_CONFIRM_TTL", 600))
     idempotency_key_ttl: int = Field(

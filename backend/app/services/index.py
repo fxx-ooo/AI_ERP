@@ -9,20 +9,26 @@
 from __future__ import annotations
 
 from app.contracts.dto import (
-    IndexStatusVO, Principal, SwitchResult, WatermarkVO,
+    ChunkVector, IndexContext, IndexStatusVO, Principal, SwitchResult, TaskVO, WatermarkVO,
 )
 from app.contracts.enums import IndexSlot
 from app.contracts.errors import IndexGateError, ErrorCode
 from app.contracts.protocols import IIndexService
+from app.contracts.rag import sparse_from_text
 from app.core.async_bridge import run_sync
 from app.core.config import get_settings
 
 
 class IndexService(IIndexService):
-    def __init__(self, watermark_repo, cache_repo, audit_service) -> None:
+    def __init__(self, watermark_repo, cache_repo, audit_service,
+                 kb_repo=None, vector_repo=None, embedding=None) -> None:
         self._wm = watermark_repo
         self._cache = cache_repo
         self._audit = audit_service
+        # 真实重建所需依赖（可选装配：缺依赖时 rebuild 抛 7001，不影响 status/switch 既有调用）
+        self._kb = kb_repo
+        self._vector = vector_repo
+        self._embedding = embedding
 
     async def status(self, domain: str) -> IndexStatusVO:
         def _do():
@@ -87,6 +93,55 @@ class IndexService(IIndexService):
                 else get_settings().embedding_a_model,
             )
         return await run_sync(_do)
+
+    async def rebuild(self, principal: Principal, domain: str, slot: str) -> TaskVO:
+        """真实按域重建：重算该域全部切片的稠密向量并 upsert 到目标槽，
+
+        随后把该槽水位 pending_count 清零、记录同步时间、开放 switch_allowed。
+        重算口径与 seed_kb_vectors.py 一致（同一 Embedding 客户端 + 同一 collection 命名）。
+        """
+        import uuid
+        if slot not in (IndexSlot.A.value, IndexSlot.B.value):
+            from app.contracts.errors import ValidationError
+            raise ValidationError(ErrorCode.PARAM_INVALID, details={"index_slot": slot})
+        if not (self._kb and self._vector and self._embedding):
+            # 装配缺依赖时不假装成功（fail-closed），交调用方以 7001 呈现
+            raise RuntimeError("rebuild dependencies not wired")
+        rows = await run_sync(self._kb.list_chunks_by_domain, domain)
+        vectors: list[ChunkVector] = []
+        for r in rows:
+            vectors.append(ChunkVector(
+                chunk_id=r.chunk_id, doc_id=r.doc_id, version=r.version,
+                domain=domain, chapter=r.chapter, seq_no=r.seq_no,
+                content=r.content or "", content_hash=r.content_hash or "",
+                dense=[], sparse=sparse_from_text(r.content or ""),
+            ))
+        if vectors:
+            texts = [v.content for v in vectors]
+            dense_all = await run_sync(self._embedding.embed, texts, 0)
+            for v, vec in zip(vectors, dense_all):
+                v.dense = vec
+        model = get_settings().embedding_b_model if slot == IndexSlot.B.value else get_settings().embedding_a_model
+        ctx = IndexContext(
+            index_slot=slot, embedding_model=model,
+            collection_name=f"kb_{domain}_{slot.lower()}", domain=domain,
+        )
+        if vectors:
+            await self._vector.upsert(ctx, vectors)
+        from datetime import datetime
+        now = datetime.now()
+        await run_sync(lambda: self._wm.upsert(
+            domain, slot, pending_count=0, switch_allowed=1,
+            last_synced_at=now, embedding_model=model,
+            collection_name=ctx.collection_name,
+        ))
+        await run_sync(self._wm.commit)
+        return TaskVO(
+            task_id=f"rebuild-{domain}-{slot}-{uuid.uuid4().hex[:8]}",
+            task_type="index_rebuild", status="done",
+            processed=len(vectors), total=len(vectors), percent=100.0,
+            message=f"{domain}/{slot} 重建完成，共 {len(vectors)} 个切片",
+        )
 
 
 __all__ = ["IndexService"]
