@@ -134,11 +134,16 @@ class IKbService(Protocol):
     ) -> TaskVO: ...
 
     async def retrieve(
-        self, principal: Principal, question: str, index_ctx: IndexContext
+        self, principal: Principal, question: str, index_ctx: IndexContext | list[IndexContext]
     ) -> list[Citation]: ...
 
+    async def retrieve_rag(
+        self, principal: Principal, question: str,
+        index_ctx: IndexContext | list[IndexContext], top_k: int = 5,
+    ) -> tuple[list[Citation], list[Hit]]: ...
+
     async def retrieve_hits(
-        self, principal: Principal, question: str, index_ctx: IndexContext,
+        self, principal: Principal, question: str, index_ctx: IndexContext | list[IndexContext],
         top_k: int = 5,
     ) -> dict: ...
 

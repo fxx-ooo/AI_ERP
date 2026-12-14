@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import time
 import uuid
+
+log = logging.getLogger("aierp.kb")
 
 from app.contracts.dto import (
     Citation, ChunkVector, DocumentVO, Hit, IndexContext, Principal, TaskVO,
@@ -78,35 +81,61 @@ class KbService(IKbService):
                 if attempt < 2:
                     await asyncio.sleep(2 ** attempt)  # X-04 指数退避，失败告警留痕不阻塞主链路
 
-    async def _search(self, question: str, index_ctx: IndexContext,
+    async def _search(self, question: str, index_ctx: IndexContext | list[IndexContext],
                       top_k: int = TOP_K) -> tuple[list[Hit], bool]:
         """检索内核：query 缓存→Embedding→混合检索→RRF(k)→精排→Top-K。
 
-        返回 (命中 Hit 列表, 是否命中缓存)。Hit 含 content/dense/sparse 分，
-        供检索预览端点展示；RAG 主链路只取 Citation 子集，契约不变。
+        index_ctx 可为单个域或域列表（聊天链路跨业务域检索，Principal 无单一 domain
+        字段；检索预览仍传单域）。多域时 query embedding 只算一次，各域分别检索后
+        RRF 合并——满足 FR-04 业务域级权限下的全库知识问答。
+        返回 (命中 Hit 列表, 是否命中缓存)。
         """
+        ctxs = index_ctx if isinstance(index_ctx, list) else [index_ctx]
+        primary = ctxs[0]
         qhash = hashlib.md5(question.encode("utf-8")).hexdigest()
-        qkey = self._cache.query_key(index_ctx.index_slot, qhash)
+        qkey = self._cache.query_key(primary.index_slot, qhash)
         dense = self._cache.get_vector(qkey)
         cache_hit = dense is not None
         if dense is None:
             dense = (await run_sync(self._embedding.embed, [question], 0))[0]
             self._cache.set_vector(qkey, dense, get_settings().query_cache_ttl)
-        hits = await self._vector.hybrid_search(
-            index_ctx, dense, sparse_from_text(question), top_k * 2,
-        )
-        merged = rrf_merge([hits], k=get_settings().rrf_k)
+        sparse = sparse_from_text(question)
+        per_domain_hits = []
+        for ctx in ctxs:
+            try:
+                per_domain_hits.append(await self._vector.hybrid_search(
+                    ctx, dense, sparse, top_k * 2,
+                ))
+            except Exception:
+                # 单域 collection 不存在（如该域未灌向量）不应让整次检索失败（X-04 降级留痕）
+                log.warning("hybrid_search failed for domain=%s", ctx.domain, exc_info=True)
+        merged = rrf_merge(per_domain_hits, k=get_settings().rrf_k)
         ranked = self._rerank.rerank(question, merged, top_k) if self._rerank else merged[:top_k]
         return ranked, cache_hit
 
-    async def retrieve(self, principal: Principal, question: str, index_ctx: IndexContext) -> list[Citation]:
+    async def retrieve(self, principal: Principal, question: str,
+                       index_ctx: IndexContext | list[IndexContext]) -> list[Citation]:
         """RAG 主链路检索：返回溯源 Citation（不含正文，契约稳定）。"""
         ranked, _ = await self._search(question, index_ctx)
         return [Citation(doc_id=h.doc_id, version=h.version, chapter=h.chapter,
                          chunk_id=h.chunk_id, score=h.score) for h in ranked]
 
+    async def retrieve_rag(self, principal: Principal, question: str,
+                           index_ctx: IndexContext | list[IndexContext],
+                           top_k: int = TOP_K) -> tuple[list[Citation], list[Hit]]:
+        """RAG 生成用：一次检索同时返回 Citation（出参来源）与 Hit（含正文，注入 P02）。
+
+        此前 chat_graph 用 retrieve() 只拿 Citation（doc_id/chapter 无正文），
+        P02 prompt 里模型看不到任何知识片段内容，只能回答"未找到依据"——
+        这是 RAG 恒空的根因。本方法让生成链路拿到正文，Citation 契约仍稳定。
+        """
+        ranked, _ = await self._search(question, index_ctx, top_k)
+        citations = [Citation(doc_id=h.doc_id, version=h.version, chapter=h.chapter,
+                              chunk_id=h.chunk_id, score=h.score) for h in ranked]
+        return citations, ranked
+
     async def retrieve_hits(self, principal: Principal, question: str,
-                            index_ctx: IndexContext, top_k: int = TOP_K) -> dict:
+                            index_ctx: IndexContext | list[IndexContext], top_k: int = TOP_K) -> dict:
         """知识库检索预览：返回带正文/双路得分/缓存状态的结构化结果。
 
         与 retrieve 共用检索内核，仅出参形态不同，杜绝两套检索口径漂移。
@@ -115,7 +144,7 @@ class KbService(IKbService):
         ranked, cache_hit = await self._search(question, index_ctx, top_k)
         return {
             "hits": [h.model_dump() for h in ranked],
-            "index_slot": index_ctx.index_slot,
+            "index_slot": (index_ctx[0] if isinstance(index_ctx, list) else index_ctx).index_slot,
             "elapsed_ms": int((time.perf_counter() - started) * 1000),
             "cache_hit": cache_hit,
         }

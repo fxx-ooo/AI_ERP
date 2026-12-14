@@ -16,11 +16,11 @@ import json
 import time
 
 from app.contracts.dto import (
-    Citation, LLMResult, MessageVO, PromptBundle, ToolCall,
+    Citation, Hit, LLMResult, MessageVO, PromptBundle, ToolCall,
 )
 from app.contracts.enums import IntentType
 from app.contracts.prompts import (
-    CHITCHAT_FALLBACK, MAX_ANSWER_CHARS, NO_RESULT_TEXT, REFUSAL_TEXT,
+    ANSWER_STYLE, CHITCHAT_FALLBACK, MAX_ANSWER_CHARS, NO_RESULT_TEXT, REFUSAL_TEXT,
     P02_RAG, P03_QUERY_ANSWER, P04_REWRITE, P05_REFUSAL, P07_CHITCHAT,
     build_p01_system_prompt, extract_intent_type,
 )
@@ -76,7 +76,13 @@ class ChatGraph:
                 # 完整 JSON 才解析其余字段；半截 JSON 用默认值，后续节点澄清
                 try:
                     obj = json.loads(res.content)
-                    state["tool_name"] = obj.get("tool_name")
+                    tool_name = obj.get("tool_name")
+                    # 小模型偶发给多候选（"a|b"）或带空格，规范化到注册表内的首个合法名
+                    if isinstance(tool_name, str):
+                        tool_name = tool_name.strip().split("|")[0].strip()
+                        if tool_name not in TOOL_BY_NAME:
+                            tool_name = None
+                    state["tool_name"] = tool_name
                     state["params"] = obj.get("params") or {}
                     state["perm_attempt"] = bool(obj.get("perm_attempt", False))
                     state["need_clarify"] = bool(obj.get("need_clarify", False))
@@ -102,10 +108,10 @@ class ChatGraph:
             state["answer"] = self._chitchat(state["user_content"])
         elif intent in (IntentType.DOC_QA.value, IntentType.RULE_QA.value):
             ctx = self._index_ctx_builder(principal)
-            citations = await self._kb.retrieve(principal, state["user_content"], ctx)
+            citations, hits = await self._kb.retrieve_rag(principal, state["user_content"], ctx)
             state["citations"] = citations
             state["sources"] = citations
-            state["answer"] = self._rag_answer(state["user_content"], citations) if citations else NO_RESULT_TEXT
+            state["answer"] = self._rag_answer(state["user_content"], hits) if hits else NO_RESULT_TEXT
         elif intent == IntentType.DATA_QUERY.value:
             tool = state.get("tool_name")
             if tool and tool in TOOL_BY_NAME:
@@ -156,16 +162,26 @@ class ChatGraph:
             pass
         return REFUSAL_TEXT
 
-    def _rag_answer(self, question: str, citations: list[Citation]) -> str:
+    def _rag_answer(self, question: str, hits: list[Hit]) -> str:
+        """P02 生成：注入真实片段正文（此前只注 doc_id/chapter，模型看不到内容恒答未找到）。"""
         try:
             if getattr(self._llm, "_client", None):
-                body = "\n".join(f"[{i+1}] {c.doc_id} {c.chapter or ''}" for i, c in enumerate(citations))
-                p = PromptBundle(system_prompt=P02_RAG.replace("{{citations}}", body),
-                                 user_prompt=question, template_id="P-02")
-                return self._llm.complete(p, 0).content
+                body = "\n".join(
+                    f"[{i+1}] {h.doc_id} {h.chapter or ''}\n{h.content or ''}"
+                    for i, h in enumerate(hits)
+                )
+                system = (P02_RAG
+                          .replace("{{citations}}", body)
+                          .replace("{{answer_style}}", ANSWER_STYLE)
+                          .replace("{{max_answer_chars}}", str(MAX_ANSWER_CHARS))
+                          .replace("{{question}}", question))
+                p = PromptBundle(system_prompt=system, user_prompt=question, template_id="P-02")
+                content = self._llm.complete(p, 0).content
+                if content and content.strip():
+                    return content.strip()
         except Exception:
             pass
-        return f"依据知识库片段 {', '.join(f'[{i+1}]' for i in range(len(citations)))} 检索到相关内容（详见来源）。"
+        return f"依据知识库片段 {', '.join(f'[{i+1}]' for i in range(len(hits)))} 检索到相关内容（详见来源）。"
 
     def _query_answer(self, qr) -> str:
         try:

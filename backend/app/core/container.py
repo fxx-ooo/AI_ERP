@@ -210,6 +210,11 @@ def build_index_service(sys_session, audit):
     )
 
 
+# 一期种子知识库覆盖的业务域（与 seed_kb_vectors.py 一致；R-08 业务域级权限）。
+# 聊天链路跨全部域检索：Principal 无单一 domain 字段，问题可能指向任意域文档。
+KB_DOMAINS = ("purchase", "stock", "workorder", "sale", "finance", "hr")
+
+
 def _index_ctx(user_id: int, domain: str = "purchase"):
     from app.contracts.dto import IndexContext
     s = get_settings()
@@ -219,6 +224,11 @@ def _index_ctx(user_id: int, domain: str = "purchase"):
         index_slot=slot, embedding_model=model,
         collection_name=f"kb_{domain}_{slot}", domain=domain,
     )
+
+
+def _index_ctx_all(user_id: int):
+    """聊天链路用：一次返回全部业务域的 IndexContext，由 KbService 跨域合并召回。"""
+    return [_index_ctx(user_id, d) for d in KB_DOMAINS]
 
 
 def build_kb_service(sys_session):
@@ -329,7 +339,7 @@ def build_chat_services(sys_session):
     )
     graph = ChatGraph(
         tool_service=tool, kb_service=kb, llm=_make_llm(), cache_repo=_make_cache(),
-        embedding=_make_embedding(), index_ctx_builder=lambda principal: _index_ctx(principal.user_id),
+        embedding=_make_embedding(), index_ctx_builder=lambda principal: _index_ctx_all(principal.user_id),
         audit_service=audit,
     )
     orch = Orchestrator(graph=graph, scope_resolver=scope)
