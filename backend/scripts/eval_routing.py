@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -31,25 +30,9 @@ def _get_llm():
 
 
 def _extract_intent(text: str) -> str:
-    """从模型输出里提取 intent_type：优先整段 JSON，退化到首个 {...} 块。"""
-    text = (text or "").strip()
-    try:
-        obj = json.loads(text)
-        return obj.get("intent_type", "fallback")
-    except (ValueError, TypeError):
-        pass
-    m = re.search(r"\{[^{}]*\"intent_type\"\s*:\s*\"([^\"]+)\"[^{}]*\}", text, re.S)
-    if m:
-        try:
-            obj = json.loads(m.group(0))
-            return obj.get("intent_type", "fallback")
-        except ValueError:
-            return m.group(1)
-    # 最后兜底：文本中直接出现合法意图词
-    for kw in ("data_query", "doc_qa", "rule_qa", "chitchat", "fallback"):
-        if kw in text:
-            return kw
-    return "fallback"
+    """与生产 ChatGraph 共用同一提取逻辑，保证评测代表生产。"""
+    from app.contracts.prompts import extract_intent_type
+    return extract_intent_type(text)
 
 
 def load_cases() -> list[dict]:
@@ -63,17 +46,14 @@ def rule_route(q: str) -> str:
 
 def llm_route(q: str) -> str:
     from app.contracts.dto import PromptBundle
-    from app.contracts.prompts import P01_INTENT
-    from app.contracts.tool_catalog import ALL_TOOLS
+    from app.contracts.prompts import build_p01_system_prompt
 
     llm = _get_llm()
     if not getattr(llm, "_client", None):
         raise RuntimeError("LLM 未配置：请先设置 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL（.env）")
-    # 意图分类只需意图枚举，不需要 40 工具的完整参数表——精简 prompt 显著降低本地模型延迟。
-    # P01 的意图枚举部分照抄；tool_registry_json 塞入精简工具名清单。
-    registry = json.dumps([t.tool_name for t in ALL_TOOLS], ensure_ascii=False)
+    # 与生产 ChatGraph 共用同一 prompt 构造，保证「评测代表生产」。
     prompt = PromptBundle(
-        system_prompt=P01_INTENT.replace("{{tool_registry_json}}", registry),
+        system_prompt=build_p01_system_prompt(),
         user_prompt=q, template_id="P-01",
     )
     res = llm.complete(prompt, 0)

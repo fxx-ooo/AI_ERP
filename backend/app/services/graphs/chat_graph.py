@@ -20,10 +20,11 @@ from app.contracts.dto import (
 )
 from app.contracts.enums import IntentType
 from app.contracts.prompts import (
-    NO_RESULT_TEXT, REFUSAL_TEXT, P01_INTENT, P02_RAG, P03_QUERY_ANSWER,
-    P04_REWRITE, P05_REFUSAL,
+    CHITCHAT_FALLBACK, MAX_ANSWER_CHARS, NO_RESULT_TEXT, REFUSAL_TEXT,
+    P02_RAG, P03_QUERY_ANSWER, P04_REWRITE, P05_REFUSAL, P07_CHITCHAT,
+    build_p01_system_prompt, extract_intent_type,
 )
-from app.contracts.tool_catalog import ALL_TOOLS, TOOL_BY_NAME
+from app.contracts.tool_catalog import TOOL_BY_NAME
 from app.services.graphs.state import ChatState
 
 # 意图关键词（离线降级；生产由 P-01 路由）。
@@ -64,19 +65,25 @@ class ChatGraph:
         try:
             if getattr(self._llm, "_client", None):
                 prompt = PromptBundle(
-                    system_prompt=P01_INTENT.replace("{{tool_registry_json}}", json.dumps(
-                        [{"tool_name": t.tool_name, "params": list(t.allowed_params)} for t in ALL_TOOLS],
-                        ensure_ascii=False)),
+                    system_prompt=build_p01_system_prompt(),
                     user_prompt=question, template_id="P-01",
                 )
                 res: LLMResult = self._llm.complete(prompt, 0)
-                obj = json.loads(res.content)
-                state["intent_type"] = obj.get("intent_type", IntentType.FALLBACK.value)
-                state["tool_name"] = obj.get("tool_name")
-                state["params"] = obj.get("params") or {}
-                state["perm_attempt"] = bool(obj.get("perm_attempt", False))
-                state["need_clarify"] = bool(obj.get("need_clarify", False))
-                state["clarify_question"] = obj.get("clarify_question")
+                intent = extract_intent_type(res.content)
+                if intent == "fallback" and "intent_type" not in res.content:
+                    raise ValueError("no intent in LLM output")  # 无意图信息→规则降级
+                state["intent_type"] = intent
+                # 完整 JSON 才解析其余字段；半截 JSON 用默认值，后续节点澄清
+                try:
+                    obj = json.loads(res.content)
+                    state["tool_name"] = obj.get("tool_name")
+                    state["params"] = obj.get("params") or {}
+                    state["perm_attempt"] = bool(obj.get("perm_attempt", False))
+                    state["need_clarify"] = bool(obj.get("need_clarify", False))
+                    state["clarify_question"] = obj.get("clarify_question")
+                except (ValueError, TypeError):
+                    state["tool_name"] = None
+                    state["params"] = {}
                 return state
         except Exception:
             pass
@@ -92,7 +99,7 @@ class ChatGraph:
         intent = state["intent_type"]
 
         if intent == IntentType.CHITCHAT.value:
-            state["answer"] = self._refusal(state["user_content"])
+            state["answer"] = self._chitchat(state["user_content"])
         elif intent in (IntentType.DOC_QA.value, IntentType.RULE_QA.value):
             ctx = self._index_ctx_builder(principal)
             citations = await self._kb.retrieve(principal, state["user_content"], ctx)
@@ -123,6 +130,21 @@ class ChatGraph:
 
         state["response_ms"] = int((time.monotonic() - started) * 1000)
         return state
+
+    def _chitchat(self, question: str) -> str:
+        """FR-15：闲聊走自然回应，不调业务工具/不检索知识库。"""
+        try:
+            if getattr(self._llm, "_client", None):
+                p = PromptBundle(
+                    system_prompt=P07_CHITCHAT.replace("{{max_answer_chars}}", str(MAX_ANSWER_CHARS)),
+                    user_prompt=question, template_id="P-07",
+                )
+                content = self._llm.complete(p, 0).content
+                if content and content.strip():
+                    return content.strip()
+        except Exception:
+            pass
+        return CHITCHAT_FALLBACK
 
     def _refusal(self, question: str) -> str:
         try:

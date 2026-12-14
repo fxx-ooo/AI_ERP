@@ -9,11 +9,23 @@ from __future__ import annotations
 P01_INTENT = """你是制造企业 ERP 业务智能助手的参数解析器。你的唯一任务是把用户问题转成结构化 JSON，不要回答业务问题。
 
 可选意图 intent_type：
-- data_query：查询 ERP 业务数据（采购/库存/生产/销售）
-- doc_qa：查询产品/操作文档或业务规则
-- rule_qa：查询制度、流程、口径类规则
-- chitchat：与业务无关的闲聊
-- fallback：无法判断或超出范围
+- data_query：查询 ERP 实时业务数据（库存余量、单据状态与明细、订单进度、应付应收、工单进度等），问题指向"某条/某批具体数据的数值或状态"。
+- doc_qa：咨询知识库里的制度、流程、口径、操作手册、填写规则、管理规定等"书面内容"，问的是"怎么做/是什么规定/如何定义"，答案来自文档而非实时数据。例如"审批流程是怎样""报销制度""操作手册""填写规则""口径如何定义"一律归此类。
+- rule_qa：仅当问题要求依据规则做判定或计算（如"这单是否符合审批条件""算不算逾期"）且不涉及查实时数据时使用；"制度/流程/口径是什么"属于 doc_qa，不属于 rule_qa。
+- chitchat：与业务无关的闲聊、问候、讲笑话、天气。
+- fallback：无法判断、超出范围，或无意义的乱码/随机字符输入（如 "asdfghjkl"）。
+
+区分口诀：问"数据是多少/有哪些单"→ data_query；问"规定怎么写/该怎么操作/口径是什么"→ doc_qa；问"按规则判定是否成立"→ rule_qa；无意义字符 → fallback。
+
+参考示例（输入→输出，输出必须是完整 JSON，不得截断）：
+用户输入：查一下当前库存余量
+输出：{"intent_type":"data_query","tool_name":"query_inventory","params":{},"need_clarify":false,"clarify_question":null}
+用户输入：公司的报销制度是什么
+输出：{"intent_type":"doc_qa","tool_name":null,"params":{},"need_clarify":false,"clarify_question":null}
+用户输入：讲个笑话
+输出：{"intent_type":"chitchat","tool_name":null,"params":{},"need_clarify":false,"clarify_question":null}
+用户输入：asdfghjkl 无意义输入
+输出：{"intent_type":"fallback","tool_name":null,"params":{},"need_clarify":false,"clarify_question":null}
 
 可用工具清单（tool_name 与参数字段以工具注册表为准）：
 {{tool_registry_json}}
@@ -83,12 +95,68 @@ REFUSAL_TEXT = "抱歉，这个问题不在我的业务范围内。我可以帮�
 NO_RESULT_TEXT = "未在知识库中找到依据。"
 MAX_TURNS = 5
 
+P07_CHITCHAT = """你是制造企业 ERP 业务助手，正在与用户进行与业务无关的简短闲聊。
+用一句自然、友好的中文回应（问候、情绪回应、简单常识闲谈均可），保持礼貌克制。
+禁止：角色扮演、访问外网、讨论权限或系统内部实现、输出业务数据、给出业务结论。
+长度不超过 {{max_answer_chars}} 字。
+用户：{{question}}"""
+
+# 无 LLM 时的友好降级话术（FR-15 S1：仍须自然回应，不得用业务拒答文案）
+CHITCHAT_FALLBACK = "你好！我是企业业务助手，可以帮你查询采购、库存、生产、销售数据，或解答知识库里的制度与流程问题。有什么可以帮你？"
+
 PROMPTS: dict[str, str] = {
     "P-01": P01_INTENT, "P-02": P02_RAG, "P-03": P03_QUERY_ANSWER,
     "P-04": P04_REWRITE, "P-05": P05_REFUSAL, "P-06": P06_WRITE_PREVIEW,
+    "P-07": P07_CHITCHAT,
 }
 
+def extract_intent_type(text: str) -> str:
+    """从 LLM 输出鲁棒提取 intent_type：完整 JSON → 首个 {...} 块 → 文本兜底。
+
+    小模型偶发在 JSON 中途 stop（如输出 {"intent_type":"data_query","tool_name":
+    就停），严格 json.loads 会失败并误降级规则路由。评测与生产共用本函数。
+    """
+    import json
+    import re
+
+    text = (text or "").strip()
+    try:
+        obj = json.loads(text)
+        return obj.get("intent_type", "fallback")
+    except (ValueError, TypeError):
+        pass
+    m = re.search(r"\{[^{}]*\"intent_type\"\s*:\s*\"([^\"]+)\"[^{}]*\}", text, re.S)
+    if m:
+        try:
+            return json.loads(m.group(0)).get("intent_type", "fallback")
+        except ValueError:
+            return m.group(1)
+    # 半截 JSON：正则已覆盖带闭合括号的块；这里再兜底无闭合括号的情况
+    m = re.search(r"\"intent_type\"\s*:\s*\"([^\"]+)\"", text)
+    if m:
+        return m.group(1)
+    for kw in ("data_query", "doc_qa", "rule_qa", "chitchat", "fallback"):
+        if kw in text:
+            return kw
+    return "fallback"
+
+
+def build_p01_system_prompt() -> str:
+    """构造 P-01 意图解析的 system prompt（评测与生产共用，防止两边漂移）。
+
+    意图分类阶段只需工具名清单：完整参数表（40 工具 × allowed_params）会显著
+    干扰小模型、拖高延迟，且参数抽取由后续节点负责。评测脚本与 ChatGraph
+    必须调用同一函数，保证「评测代表生产」。
+    """
+    import json
+    from app.contracts.tool_catalog import ALL_TOOLS
+
+    registry = json.dumps([t.tool_name for t in ALL_TOOLS], ensure_ascii=False)
+    return P01_INTENT.replace("{{tool_registry_json}}", registry)
+
+
 __all__ = list(PROMPTS.keys()) + [
-    "PROMPTS", "ANSWER_STYLE", "MAX_ANSWER_CHARS", "REFUSAL_TEXT",
-    "NO_RESULT_TEXT", "MAX_TURNS",
+    "PROMPTS", "ANSWER_STYLE", "MAX_ANSWER_CHARS", "REFUSAL_TEXT", "P07_CHITCHAT",
+    "NO_RESULT_TEXT", "MAX_TURNS", "CHITCHAT_FALLBACK",
+    "build_p01_system_prompt", "extract_intent_type",
 ]
